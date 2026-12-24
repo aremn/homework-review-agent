@@ -1,6 +1,6 @@
 # Homework review agent
 
-Reads homework threads on the GetCourse learning platform, reviews each answer with a prompt written for that lesson and posts the feedback. Teachers manage prompts and accounts in a Chrome extension.
+A Dockerized Python worker that reads homework threads on the GetCourse learning platform, parses PDF and DOCX submissions, runs an OpenAI grading workflow with a prompt written for that lesson and posts the feedback. Teachers manage prompts and accounts in a Chrome extension.
 
 ## How it works
 
