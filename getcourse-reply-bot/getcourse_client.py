@@ -1,6 +1,6 @@
 import asyncio
+import json
 import os
-import pickle
 import re
 import time
 from collections.abc import AsyncGenerator
@@ -186,7 +186,7 @@ class AsyncGetCourseClient:
         self.target_answers_url = (
             f"https://{subdomain}.getcourse.ru/teach/control/answers/unanswered"
         )
-        self.cookie_file = f"cookies_{self.subdomain}_{self.account_id}.pkl"
+        self.cookie_file = f"cookies_{self.subdomain}_{self.account_id}.json"
         self.cookies_dir = os.path.join(os.path.dirname(__file__), ".cookies")
         os.makedirs(self.cookies_dir, exist_ok=True)
         self.cookie_file_path = os.path.join(self.cookies_dir, self.cookie_file)
@@ -294,8 +294,8 @@ class AsyncGetCourseClient:
             return False
         print(f"[{self.subdomain}] Попытка загрузки cookies из {path}...")
         try:
-            with open(path, "rb") as file:
-                cookies = pickle.load(file)
+            with open(path, encoding="utf-8") as file:
+                cookies = json.load(file)
             self._driver.get(self.base_url)
             time.sleep(0.5)
             for cookie in cookies:
@@ -327,8 +327,8 @@ class AsyncGetCourseClient:
             return
         path = self.cookie_file_path
         try:
-            with open(path, "wb") as file:
-                pickle.dump(self._driver.get_cookies(), file)
+            with open(path, "w", encoding="utf-8") as file:
+                json.dump(self._driver.get_cookies(), file)
             print(f"[{self.subdomain}] Cookies сохранены в {path}")
         except Exception as e:
             print(f"[{self.subdomain}] Ошибка сохранения cookies: {e}")

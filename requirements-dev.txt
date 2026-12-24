@@ -1,0 +1,4 @@
+-r requirements.txt
+fpdf2>=2.8
+pytest>=8
+ruff>=0.14

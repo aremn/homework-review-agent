@@ -38,10 +38,12 @@ async def update_verification_status(account_id: str, status: str):
             print(f"StateManager: Деактивация аккаунта {account_id}.")
         await asyncio.get_running_loop().run_in_executor(
             None,
-            lambda: client.table("getcourse_accounts")
-            .update(update_data)
-            .eq("id", account_id)
-            .execute(),
+            lambda: (
+                client.table("getcourse_accounts")
+                .update(update_data)
+                .eq("id", account_id)
+                .execute()
+            ),
         )
     except Exception as e:
         print(f"StateManager: Ошибка обновления статуса верификации акк={account_id}: {e}")
@@ -425,10 +427,12 @@ async def update_processing_status(account_id: str, is_processing: bool):
         client = get_service_supabase_client()
         await asyncio.get_running_loop().run_in_executor(
             None,
-            lambda: client.table("getcourse_accounts")
-            .update({"is_currently_processing": is_processing})
-            .eq("id", account_id)
-            .execute(),
+            lambda: (
+                client.table("getcourse_accounts")
+                .update({"is_currently_processing": is_processing})
+                .eq("id", account_id)
+                .execute()
+            ),
         )
     except Exception as e:
         print(f"StateManager: Ошибка обновления processing_status для акк={account_id}: {e}")
