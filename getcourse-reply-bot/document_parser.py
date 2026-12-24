@@ -84,7 +84,7 @@ async def download_pdf(url: str, session: aiohttp.ClientSession) -> str:
                     raise DocumentError("The PDF is too large")
                 chunks.append(chunk)
     except aiohttp.ClientResponseError as error:
-        if error.status >= 500:
+        if error.status >= 500 or error.status in (408, 429):  # a timeout or too many requests
             raise
         raise DocumentError("The PDF could not be downloaded") from error
     return await asyncio.to_thread(parse_pdf, b"".join(chunks))

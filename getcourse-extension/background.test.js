@@ -64,6 +64,32 @@ test("a rejected refresh signs the user out", async () => {
   assert.deepEqual(await handle({ action: "getSession" }), { success: true, session: null });
 });
 
+test("a late answer to the previous user does not start a second refresh for the next one", async () => {
+  const late = Promise.withResolvers();
+  const answer = globalThis.fetch;
+  globalThis.fetch = (...call) => late.promise.then(() => answer(...call));
+  const old = handle({ action: "loadAllPrompts" });
+  await new Promise(setImmediate);
+  globalThis.fetch = answer;
+  await handle({ action: "signIn", payload: { email: "b@example.com", password: "b" } });
+
+  const renewal = Promise.withResolvers();
+  const renew = refreshReply;
+  refreshReply = () => renewal.promise.then(renew);
+  validToken = "none";
+  requests = [];
+  const first = handle({ action: "loadAllPrompts" });
+  await new Promise(setImmediate);
+  late.resolve();
+  assert.equal((await old).success, false);
+  const second = handle({ action: "loadAllPrompts" });
+  await new Promise(setImmediate);
+  renewal.resolve();
+
+  assert.deepEqual([(await first).success, (await second).success], [true, true]);
+  assert.equal(requests.filter((name) => name === "auth-refresh-token").length, 1);
+});
+
 test("a request of the previous user is not repeated for the next one", async () => {
   validToken = "none";
   refreshReply = async () => {

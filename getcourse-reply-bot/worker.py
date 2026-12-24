@@ -51,22 +51,22 @@ class Worker:
         schools: dict[str, list[str]] = {}
         for account in accounts:
             schools.setdefault(account["subdomain"].lower(), []).append(account["id"])
-        await asyncio.gather(*(self._process_school(school) for school in schools.values()))
+        await asyncio.gather(*(self._process_school(*school) for school in schools.items()))
 
-    async def _process_school(self, account_ids: list[str]) -> None:
+    async def _process_school(self, school: str, account_ids: list[str]) -> None:
         """Teachers of one school see the same threads. At the same time, both would answer."""
         for account_id in account_ids:
             if self._stopping.is_set():
                 return
-            await self._process_account(account_id)
+            await self._process_account(account_id, school)
 
-    async def _process_account(self, account_id: str) -> None:
+    async def _process_account(self, account_id: str, school: str) -> None:
         """One failing account must not stop the others."""
         try:
             # The accounts before it may have taken minutes, and the teacher may have changed this one.
             account = await self._accounts.fetch(account_id)
-            if account is None:
-                return
+            if account is None or account["subdomain"].lower() != school:
+                return  # a teacher who moved to another school waits for its turn in the next cycle
             password = decrypt_password(account["encrypted_password"], account["iv"])
             await self._accounts.set_processing(account_id, True)
             try:

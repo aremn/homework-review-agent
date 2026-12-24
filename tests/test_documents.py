@@ -130,7 +130,7 @@ def test_private_addresses_are_refused_and_public_ones_are_not():
     connect("8.8.8.8").close()
 
 
-@pytest.mark.parametrize(("status", "waits"), [(503, True), (404, False)])
+@pytest.mark.parametrize(("status", "waits"), [(503, True), (429, True), (404, False)])
 def test_homework_is_not_graded_unread_while_the_course_site_is_down(status, waits):
     async def read():
         async def handle(_):

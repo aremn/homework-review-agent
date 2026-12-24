@@ -37,13 +37,13 @@ class AccountStore:
     async def deactivate(self, account: dict[str, Any]) -> None:
         """Stop using an account whose credentials do not work, so it is not locked out.
 
-        If the teacher has just corrected the password, the new one gets its try.
+        If the teacher has just corrected them, the new ones get their try.
         """
+        tried = {key: account[key] for key in ("id", "subdomain", "email", "encrypted_password")}
         query = (
             self._client.table("getcourse_accounts")
             .update({**_verification("failed"), "is_active": False})
-            .eq("id", account["id"])
-            .eq("encrypted_password", account["encrypted_password"])
+            .match(tried)
         )
         await asyncio.to_thread(query.execute)
 

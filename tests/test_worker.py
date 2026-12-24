@@ -126,6 +126,16 @@ async def test_an_account_switched_off_while_it_waited_is_not_used():
     assert accounts.log == [("processing", True), ("processing", False), "verified"]
 
 
+async def test_an_account_moved_to_another_school_waits_for_its_turn_there():
+    class Moved(Accounts):
+        async def fetch(self, account_id):
+            return {**await super().fetch(account_id), "subdomain": "other"}
+
+    accounts = Moved()
+    await Worker(accounts, Reviewer(), lambda account, password: Client()).run_cycle()
+    assert accounts.log == []
+
+
 async def test_thread_with_a_teacher_reply_is_not_answered_again():
     reply = Message(id="m2", text="Good work", is_teacher_reply=True)
     client = Client([thread("t1", Message(id="m1", text="Answer"), reply)])

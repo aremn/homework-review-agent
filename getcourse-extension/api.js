@@ -6,7 +6,7 @@ const { SUPABASE_URL } = require("./config");
 const SESSION_KEY = "supabase.auth.token";
 const PUBLIC_FUNCTIONS = ["auth-signin", "auth-signup", "auth-refresh-token"];
 
-let refreshing = null;
+const refreshing = new Map(); // by login
 
 async function getSession() {
   const stored = (await chrome.storage.local.get(SESSION_KEY))[SESSION_KEY];
@@ -42,14 +42,11 @@ async function callFunction(name, method = "GET", { body, params } = {}) {
 
 /** Calls that fail together share one refresh: a refresh token works only once. */
 function freshToken(expired) {
-  if (!refreshing || refreshing.login !== expired.login) {
-    const started = { login: expired.login };
-    started.token = refresh(expired).finally(() => {
-      if (refreshing === started) refreshing = null;
-    });
-    refreshing = started;
+  const { login } = expired;
+  if (!refreshing.has(login)) {
+    refreshing.set(login, refresh(expired).finally(() => refreshing.delete(login)));
   }
-  return refreshing.token;
+  return refreshing.get(login);
 }
 
 /** Someone else may have signed in while the server was answering. */

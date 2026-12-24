@@ -150,7 +150,8 @@ async def test_a_teacher_without_prompts_is_an_error(built):
 async def test_only_the_named_account_is_changed(built, database):
     first, second = database.tables["getcourse_accounts"]
     await built._accounts.set_processing("a1", True)
-    await built._accounts.deactivate({**first, "encrypted_password": "before the correction"})
+    for corrected in ("encrypted_password", "email", "subdomain"):
+        await built._accounts.deactivate({**first, corrected: "before the correction"})
     assert await built._accounts.fetch("a1") == first
     await built._accounts.deactivate(first)
     assert await built._accounts.fetch("a1") is None
