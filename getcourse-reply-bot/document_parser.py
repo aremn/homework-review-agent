@@ -73,6 +73,7 @@ def _public_socket(address_info) -> socket.socket:
 
 
 async def download_pdf(url: str, session: aiohttp.ClientSession) -> str:
+    """A failure that may pass is raised as it is, not as a DocumentError."""
     try:
         async with session.get(url, timeout=DOWNLOAD_TIMEOUT) as response:
             response.raise_for_status()
@@ -82,7 +83,9 @@ async def download_pdf(url: str, session: aiohttp.ClientSession) -> str:
                 if size > MAX_PDF_BYTES:
                     raise DocumentError("The PDF is too large")
                 chunks.append(chunk)
-    except (aiohttp.ClientError, TimeoutError) as error:
+    except aiohttp.ClientResponseError as error:
+        if error.status >= 500:
+            raise
         raise DocumentError("The PDF could not be downloaded") from error
     return await asyncio.to_thread(parse_pdf, b"".join(chunks))
 
@@ -90,9 +93,18 @@ async def download_pdf(url: str, session: aiohttp.ClientSession) -> str:
 async def read_pdf_attachment(
     attachment: Attachment, session: aiohttp.ClientSession
 ) -> ExtractedContent:
+    """If the course site is down for a moment, the homework must wait and not be graded unread."""
     return await _extract(
         attachment.url, attachment.filename, "pdf", download_pdf(attachment.url, session)
     )
+
+
+async def _download_linked_pdf(url: str, session: aiohttp.ClientSession) -> str:
+    """A site a student links to may never answer, so its failure must not hold up the review."""
+    try:
+        return await download_pdf(url, session)
+    except (aiohttp.ClientError, TimeoutError) as error:
+        raise DocumentError("The PDF could not be downloaded") from error
 
 
 async def read_links(text: str, session: aiohttp.ClientSession) -> list[ExtractedContent]:
@@ -101,7 +113,7 @@ async def read_links(text: str, session: aiohttp.ClientSession) -> list[Extracte
     urls = [url.rstrip(".,;:!?)]}»'") for url in URL_PATTERN.findall(text)]
     for url in dict.fromkeys(urls):
         if is_pdf_url(url):
-            contents.append(await _extract(url, None, "pdf", download_pdf(url, session)))
+            contents.append(await _extract(url, None, "pdf", _download_linked_pdf(url, session)))
         elif is_google_url(url):
             contents.append(
                 ExtractedContent(

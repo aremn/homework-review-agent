@@ -18,15 +18,34 @@ class AccountStore:
         query = self._client.table("getcourse_accounts").select("*").eq("is_active", True)
         return (await asyncio.to_thread(query.execute)).data
 
+    async def fetch(self, account_id: str) -> dict[str, Any] | None:
+        """The account as it is now, or None if it is not active any more."""
+        query = (
+            self._client.table("getcourse_accounts")
+            .select("*")
+            .eq("id", account_id)
+            .eq("is_active", True)
+        )
+        return next(iter((await asyncio.to_thread(query.execute)).data), None)
+
     async def set_processing(self, account_id: str, is_processing: bool) -> None:
         await self._update(account_id, {"is_currently_processing": is_processing})
 
     async def mark_verified(self, account_id: str) -> None:
         await self._update(account_id, _verification("success"))
 
-    async def deactivate(self, account_id: str) -> None:
-        """Stop using an account whose credentials do not work, so it is not locked out."""
-        await self._update(account_id, {**_verification("failed"), "is_active": False})
+    async def deactivate(self, account: dict[str, Any]) -> None:
+        """Stop using an account whose credentials do not work, so it is not locked out.
+
+        If the teacher has just corrected the password, the new one gets its try.
+        """
+        query = (
+            self._client.table("getcourse_accounts")
+            .update({**_verification("failed"), "is_active": False})
+            .eq("id", account["id"])
+            .eq("encrypted_password", account["encrypted_password"])
+        )
+        await asyncio.to_thread(query.execute)
 
     async def _update(self, account_id: str, values: dict[str, Any]) -> None:
         query = self._client.table("getcourse_accounts").update(values).eq("id", account_id)

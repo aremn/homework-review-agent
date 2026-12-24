@@ -11,7 +11,14 @@ from reviewer import ReviewError
 from supabase import create_client
 from supabase.lib.client_options import SyncClientOptions
 
-ACCOUNT = {"id": "a1", "user_id": "u1", "subdomain": "school", "email": "t@x.y", "is_active": True}
+ACCOUNT = {
+    "encrypted_password": "00",
+    "id": "a1",
+    "user_id": "u1",
+    "subdomain": "school",
+    "email": "t@x.y",
+    "is_active": True,
+}
 
 
 class Database:
@@ -143,7 +150,10 @@ async def test_a_teacher_without_prompts_is_an_error(built):
 async def test_only_the_named_account_is_changed(built, database):
     first, second = database.tables["getcourse_accounts"]
     await built._accounts.set_processing("a1", True)
-    await built._accounts.deactivate("a1")
+    await built._accounts.deactivate({**first, "encrypted_password": "before the correction"})
+    assert await built._accounts.fetch("a1") == first
+    await built._accounts.deactivate(first)
+    assert await built._accounts.fetch("a1") is None
     assert first["is_currently_processing"]
     assert first["last_verification_status"] == "failed"
     assert second == {**ACCOUNT, "id": "a2"}

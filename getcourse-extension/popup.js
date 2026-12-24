@@ -180,6 +180,12 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  /** Nothing of the previous user may stay in the popup. */
+  function startAgain() {
+    passwordInput.value = "";
+    location.reload();
+  }
+
   async function handleLogin() {
     const email = emailInput.value.trim();
     const password = passwordInput.value;
@@ -190,7 +196,7 @@ document.addEventListener("DOMContentLoaded", () => {
     authErrorDiv.textContent = "";
     try {
       await sendMessageToBackground("signIn", { email, password });
-      await checkSessionAndUpdateUI();
+      startAgain();
     } catch (error) {}
   }
   async function handleSignup() {
@@ -204,9 +210,7 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const response = await sendMessageToBackground("signUp", { email, password });
       if (response.data?.user && response.data.session) {
-        await checkSessionAndUpdateUI();
-        statusMessage.textContent = "Успешно! Вход выполнен.";
-        statusMessage.style.color = "var(--success-color)";
+        startAgain();
       } else {
         showView("login");
         statusMessage.textContent = "Аккаунт создан. Проверьте почту.";
@@ -219,8 +223,8 @@ document.addEventListener("DOMContentLoaded", () => {
   async function handleLogout() {
     try {
       await sendMessageToBackground("signOut");
-      await checkSessionAndUpdateUI();
     } catch (error) {}
+    startAgain(); // the session is gone even if the server did not answer
   }
 
   function openEditModal(promptObject) {
@@ -558,6 +562,7 @@ document.addEventListener("DOMContentLoaded", () => {
     if (!gcAccountId) {
       courseVariablesListDiv.innerHTML =
         "<p>Выберите аккаунт GetCourse для просмотра переменных.</p>";
+      selectedGcAccountIdForVariables = null;
       currentCourseVariables = [];
       return;
     }
@@ -575,6 +580,7 @@ document.addEventListener("DOMContentLoaded", () => {
         variables = response.variables || [];
         courseVariablesCache[gcAccountId] = variables;
       }
+      if (selectedGcAccountIdForVariables !== gcAccountId) return; // another one was chosen
       currentCourseVariables = variables;
       if (!Array.isArray(currentCourseVariables))
         throw new Error("Неверный формат списка переменных.");
@@ -615,6 +621,7 @@ document.addEventListener("DOMContentLoaded", () => {
         courseVariablesListDiv.appendChild(itemDiv);
       });
     } catch (error) {
+      if (selectedGcAccountIdForVariables !== gcAccountId) return;
       courseVariablesListDiv.innerHTML = `<p style="color:red;">Ошибка загрузки переменных.</p>`;
     }
   }

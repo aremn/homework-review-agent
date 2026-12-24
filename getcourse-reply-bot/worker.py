@@ -48,22 +48,25 @@ class Worker:
 
     async def run_cycle(self) -> None:
         accounts = await self._accounts.fetch_active()
-        schools: dict[str, list[dict[str, Any]]] = {}
+        schools: dict[str, list[str]] = {}
         for account in accounts:
-            schools.setdefault(account["subdomain"].lower(), []).append(account)
+            schools.setdefault(account["subdomain"].lower(), []).append(account["id"])
         await asyncio.gather(*(self._process_school(school) for school in schools.values()))
 
-    async def _process_school(self, accounts: list[dict[str, Any]]) -> None:
+    async def _process_school(self, account_ids: list[str]) -> None:
         """Teachers of one school see the same threads. At the same time, both would answer."""
-        for account in accounts:
+        for account_id in account_ids:
             if self._stopping.is_set():
                 return
-            await self._process_account(account)
+            await self._process_account(account_id)
 
-    async def _process_account(self, account: dict[str, Any]) -> None:
+    async def _process_account(self, account_id: str) -> None:
         """One failing account must not stop the others."""
-        account_id = account["id"]
         try:
+            # The accounts before it may have taken minutes, and the teacher may have changed this one.
+            account = await self._accounts.fetch(account_id)
+            if account is None:
+                return
             password = decrypt_password(account["encrypted_password"], account["iv"])
             await self._accounts.set_processing(account_id, True)
             try:
@@ -71,7 +74,7 @@ class Worker:
                     await self._process_threads(client)
             except LoginRejected:
                 logger.warning("Account %s: credentials rejected, deactivating", account_id)
-                await self._accounts.deactivate(account_id)
+                await self._accounts.deactivate(account)
                 return
             finally:
                 await self._accounts.set_processing(account_id, False)

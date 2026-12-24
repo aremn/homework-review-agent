@@ -21,13 +21,16 @@ class Accounts:
     async def fetch_active(self):
         return self.rows
 
+    async def fetch(self, account_id):
+        return next((row for row in self.rows if row["id"] == account_id), None)
+
     async def set_processing(self, account_id, value):
         self.log.append(("processing", value))
 
     async def mark_verified(self, account_id):
         self.log.append("verified")
 
-    async def deactivate(self, account_id):
+    async def deactivate(self, account):
         self.log.append("deactivated")
 
 
@@ -111,6 +114,18 @@ async def test_two_teachers_of_a_school_do_not_both_answer():
     assert client.posted == [("t1", "Good work")]
 
 
+async def test_an_account_switched_off_while_it_waited_is_not_used():
+    class SwitchedOff(Accounts):
+        async def set_processing(self, account_id, value):
+            await super().set_processing(account_id, value)
+            self.rows = self.rows[:1]
+
+    accounts = SwitchedOff()
+    accounts.rows.append({**accounts.rows[0], "id": "a2"})
+    await Worker(accounts, Reviewer(), lambda account, password: Client()).run_cycle()
+    assert accounts.log == [("processing", True), ("processing", False), "verified"]
+
+
 async def test_thread_with_a_teacher_reply_is_not_answered_again():
     reply = Message(id="m2", text="Good work", is_teacher_reply=True)
     client = Client([thread("t1", Message(id="m1", text="Answer"), reply)])
@@ -150,7 +165,7 @@ async def test_only_rejected_credentials_deactivate_the_account(error, deactivat
 
 async def test_a_failed_deactivation_does_not_end_the_cycle():
     class Unavailable(Accounts):
-        async def deactivate(self, account_id):
+        async def deactivate(self, account):
             raise ConnectionError("database down")
 
     accounts = Unavailable()

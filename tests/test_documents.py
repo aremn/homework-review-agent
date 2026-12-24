@@ -2,9 +2,11 @@ import asyncio
 import io
 import socket
 
+import aiohttp
 import docx
 import pytest
 from aiohttp import web
+from answers_page import Attachment
 from credential_manager import decrypt_password
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
@@ -17,6 +19,7 @@ from document_parser import (
     parse_pdf,
     public_session,
     read_links,
+    read_pdf_attachment,
 )
 from fpdf import FPDF
 
@@ -125,3 +128,30 @@ def test_private_addresses_are_refused_and_public_ones_are_not():
         with pytest.raises(OSError, match="Not a public address"):
             connect(address)
     connect("8.8.8.8").close()
+
+
+@pytest.mark.parametrize(("status", "waits"), [(503, True), (404, False)])
+def test_homework_is_not_graded_unread_while_the_course_site_is_down(status, waits):
+    async def read():
+        async def handle(_):
+            return web.Response(status=status)
+
+        app = web.Application()
+        app.router.add_get("/hw.pdf", handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        file = Attachment(type="pdf", url=f"http://127.0.0.1:{port}/hw.pdf", filename="hw.pdf")
+        try:
+            async with aiohttp.ClientSession() as session:
+                return await read_pdf_attachment(file, session)
+        finally:
+            await runner.cleanup()
+
+    if waits:
+        with pytest.raises(aiohttp.ClientResponseError):
+            asyncio.run(read())
+    else:
+        assert asyncio.run(read()).error == "The PDF could not be downloaded"

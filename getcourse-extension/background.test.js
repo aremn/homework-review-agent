@@ -64,6 +64,21 @@ test("a rejected refresh signs the user out", async () => {
   assert.deepEqual(await handle({ action: "getSession" }), { success: true, session: null });
 });
 
+test("a request of the previous user is not repeated for the next one", async () => {
+  validToken = "none";
+  refreshReply = async () => {
+    await handle({ action: "signIn", payload: { email: "b@example.com", password: "b" } });
+    validToken = "access-1";
+    return reply(200, { session: session(2) });
+  };
+  requests = [];
+  const result = await handle({ action: "savePrompt", payload: { lesson_id: "7" } });
+  assert.equal(result.success, false);
+  assert.equal(requests.filter((name) => name === "save-prompt").length, 1);
+  const kept = JSON.parse(store["supabase.auth.token"]).currentSession;
+  assert.equal(kept.access_token, "access-1");
+});
+
 test("a server failure during a refresh keeps the session", async () => {
   validToken = "none";
   refreshReply = () => reply(503, {});

@@ -13,8 +13,12 @@ async function getSession() {
   return stored ? JSON.parse(stored).currentSession : null;
 }
 
-async function saveSession(session) {
-  const value = JSON.stringify({ currentSession: session, expiresAt: session.expires_at });
+/** `login` stays the same when the token is renewed and tells one sign-in from the next. */
+async function saveSession(session, login = crypto.randomUUID()) {
+  const value = JSON.stringify({
+    currentSession: { ...session, login },
+    expiresAt: session.expires_at,
+  });
   await chrome.storage.local.set({ [SESSION_KEY]: value });
 }
 
@@ -32,34 +36,47 @@ async function callFunction(name, method = "GET", { body, params } = {}) {
   } catch (error) {
     if (error.status !== 401) throw error;
   }
-  const token = await freshToken(session.access_token);
+  const token = await freshToken(session);
   return send(name, method, { body, params, token });
 }
 
 /** Calls that fail together share one refresh: a refresh token works only once. */
-async function freshToken(expiredToken) {
-  refreshing ??= refresh(expiredToken).finally(() => {
-    refreshing = null;
-  });
-  return refreshing;
+function freshToken(expired) {
+  if (!refreshing || refreshing.login !== expired.login) {
+    const started = { login: expired.login };
+    started.token = refresh(expired).finally(() => {
+      if (refreshing === started) refreshing = null;
+    });
+    refreshing = started;
+  }
+  return refreshing.token;
 }
 
-async function refresh(expiredToken) {
+/** Someone else may have signed in while the server was answering. */
+async function sessionOf(login) {
   const session = await getSession();
-  if (!session) throw new Error("User not authenticated");
+  if (!session || session.login !== login) throw new Error("User not authenticated");
+  return session;
+}
+
+async function refresh(expired) {
+  const session = await sessionOf(expired.login);
   // Another call has already finished the refresh.
-  if (session.access_token !== expiredToken) return session.access_token;
+  if (session.access_token !== expired.access_token) return session.access_token;
+  let renewed;
   try {
-    const { session: renewed } = await send("auth-refresh-token", "POST", {
+    ({ session: renewed } = await send("auth-refresh-token", "POST", {
       body: { refresh_token: session.refresh_token },
-    });
-    await saveSession(renewed);
-    return renewed.access_token;
+    }));
   } catch (error) {
+    await sessionOf(session.login);
     // A network or server failure says nothing about the session.
     if (error.status >= 400 && error.status < 500) await clearSession();
     throw error;
   }
+  await sessionOf(session.login);
+  await saveSession(renewed, session.login);
+  return renewed.access_token;
 }
 
 async function send(name, method, { body, params, token }) {
