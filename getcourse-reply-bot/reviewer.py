@@ -10,6 +10,7 @@ from openai import AsyncOpenAI
 from supabase import Client
 
 MAX_DOCUMENT_CHARS = 30_000
+MAX_ANSWER_TOKENS = 4_000  # reasoning models also think within this limit
 DEFAULT_LESSON = "default"
 CLOSING_MESSAGE = (
     "Обсуждение этого вопроса завершено. Если у вас есть другие вопросы, вы можете задать их снова."
@@ -92,8 +93,7 @@ class Reviewer:
         response = await self._openai.chat.completions.create(
             model=self._model,
             messages=[{"role": "user", "content": prompt}],
-            temperature=0.7,
-            max_tokens=500,
+            max_completion_tokens=MAX_ANSWER_TOKENS,
         )
         choice = response.choices[0]
         text = (choice.message.content or "").strip()

@@ -31,7 +31,7 @@ flowchart LR
 
 ## Run
 
-Copy `.env.example` to `.env` and fill it in. `ENCRYPTION_KEY` must be 16, 24 or 32 bytes and match the backend that stores the accounts.
+Copy `.env.example` to `.env` and fill it in. `OPENAI_MODEL` is the model that writes the reviews; there is no default, because OpenAI retires models. `ENCRYPTION_KEY` must be 16, 24 or 32 bytes and match the backend that stores the accounts.
 
 ```sh
 docker compose up --build
