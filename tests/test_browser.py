@@ -167,7 +167,9 @@ async def test_error_page_after_login_is_not_a_wrong_password(site):
             pass
 
 
-@pytest.mark.parametrize("content", ['[{"name": "ses', '[{"name": "session", "value": "ok"}]'])
+@pytest.mark.parametrize(
+    "content", ['[{"name": "ses', '[{"name": "session", "value": "ok"}]', "{}"]
+)
 async def test_unusable_cookie_file_leads_to_a_new_login(site, tmp_path, content):
     (tmp_path / "cookies_school_a1.json").write_text(content, encoding="utf-8")
     async with client("right"):

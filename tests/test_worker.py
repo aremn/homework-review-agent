@@ -99,7 +99,7 @@ async def test_two_teachers_of_a_school_do_not_both_answer():
             return [] if self.posted else self.threads
 
     accounts = Accounts()
-    accounts.rows.append({**accounts.rows[0], "id": "a2"})
+    accounts.rows.append({**accounts.rows[0], "id": "a2", "subdomain": "School"})
     client = SharedPage([thread("t1", Message(id="m1", text="Answer"))])
 
     class SlowReviewer(Reviewer):
@@ -130,6 +130,7 @@ async def test_sigterm_finishes_the_reply_and_releases_the_account():
     before = signal.getsignal(signal.SIGTERM)
     try:
         worker = Worker(accounts, StoppedReviewer(), lambda account, password: client)
+        accounts.rows.append({**accounts.rows[0], "id": "a2"})
         await asyncio.wait_for(worker.run_until_sigterm(), 10)
     finally:
         signal.signal(signal.SIGTERM, before)

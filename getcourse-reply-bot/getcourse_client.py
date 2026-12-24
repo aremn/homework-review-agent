@@ -163,6 +163,7 @@ class AsyncGetCourseClient:
             for cookie in saved["cookies"]:
                 self._driver.add_cookie(cookie)
         except (
+            KeyError,
             TypeError,
             ValueError,
             InvalidCookieDomainException,
