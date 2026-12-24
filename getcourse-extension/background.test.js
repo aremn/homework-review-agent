@@ -20,6 +20,12 @@ const { handle } = require("./background");
 const session = (n) => ({ access_token: `access-${n}`, refresh_token: `refresh-${n}` });
 let requests, validToken, refreshReply;
 
+function deferred() {
+  let resolve;
+  const promise = new Promise((done) => (resolve = done));
+  return { promise, resolve };
+}
+
 const reply = (status, body) => new Response(JSON.stringify(body), { status });
 
 beforeEach(async () => {
@@ -65,7 +71,7 @@ test("a rejected refresh signs the user out", async () => {
 });
 
 test("a late answer to the previous user does not start a second refresh for the next one", async () => {
-  const late = Promise.withResolvers();
+  const late = deferred();
   const answer = globalThis.fetch;
   globalThis.fetch = (...call) => late.promise.then(() => answer(...call));
   const old = handle({ action: "loadAllPrompts" });
@@ -73,7 +79,7 @@ test("a late answer to the previous user does not start a second refresh for the
   globalThis.fetch = answer;
   await handle({ action: "signIn", payload: { email: "b@example.com", password: "b" } });
 
-  const renewal = Promise.withResolvers();
+  const renewal = deferred();
   const renew = refreshReply;
   refreshReply = () => renewal.promise.then(renew);
   validToken = "none";
