@@ -82,10 +82,8 @@ class Reviewer:
     ) -> str:
         prompt = await self._prompts.for_lesson(user_id, thread.lesson.id)
         if prompt.is_last_turn(thread):
-            if prompt.final_message_text:
-                return prompt.final_message_text
             if not prompt.use_final_message_prompt_id:
-                return CLOSING_MESSAGE
+                return prompt.final_message_text or CLOSING_MESSAGE
             prompt = await self._prompts.by_id(user_id, prompt.use_final_message_prompt_id)
         variables = await self._prompts.variables(user_id, account_id)
         return await self._ask(render_prompt(prompt.prompt_text, variables, thread, documents))

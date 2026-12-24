@@ -1,6 +1,5 @@
 "use strict";
 document.addEventListener("DOMContentLoaded", () => {
-  console.log("Popup: DOMContentLoaded");
   const statusMessage = document.getElementById("status-message");
   const loginView = document.getElementById("auth-login-view");
   const loggedInView = document.getElementById("auth-loggedin-view");
@@ -110,7 +109,6 @@ document.addEventListener("DOMContentLoaded", () => {
   let courseVariablesCache = {};
 
   async function sendMessageToBackground(action, payload = {}) {
-    console.log(`Popup: Sending action "${action}"`, payload);
     try {
       if (action.startsWith("sign") || action === "getSession")
         statusMessage.textContent = "Обработка...";
@@ -119,7 +117,6 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (action.startsWith("delete")) statusMessage.textContent = "Удаление...";
       statusMessage.style.color = "var(--text-muted-color)";
       const response = await chrome.runtime.sendMessage({ action, payload });
-      console.log(`Popup: Received response for "${action}":`, response);
       if (response === undefined) throw new Error(`Нет ответа от background для "${action}".`);
       if (response && response.success) {
         statusMessage.textContent = "";
@@ -366,7 +363,6 @@ document.addEventListener("DOMContentLoaded", () => {
         final_message_text: finalMessageText,
         use_final_message_prompt_id: finalPromptId,
       };
-      console.log("Popup handleSaveEdit: Sending payload to savePrompt:", payload);
 
       await sendMessageToBackground("savePrompt", payload);
       editStatusMessage.textContent = "Промпт сохранен!";
@@ -694,7 +690,6 @@ document.addEventListener("DOMContentLoaded", () => {
         payload.variable_id = variableId;
       }
 
-      console.log("Popup: Sending action 'saveCourseVariable' with payload:", payload);
       await sendMessageToBackground("saveCourseVariable", payload);
       courseVariableStatus.textContent = "Переменная сохранена!";
       courseVariableStatus.style.color = "green";
@@ -758,7 +753,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const cleanSubdomain = subdomain
       .replace(/^(https?:\/\/)?(www\.)?/, "")
       .replace(/\.getcourse\.ru.*$/, "");
-    if (!cleanSubdomain || cleanSubdomain.includes(".")) {
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(cleanSubdomain)) {
       gcModalError.textContent = 'Введите только поддомен (напр., "mycompany")';
       return;
     }

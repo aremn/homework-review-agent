@@ -49,11 +49,9 @@ def parse_docx(data: bytes) -> str:
     return text
 
 
-async def download_pdf(
-    url: str, session: aiohttp.ClientSession, cookies: dict[str, str] | None = None
-) -> str:
+async def download_pdf(url: str, session: aiohttp.ClientSession) -> str:
     try:
-        async with session.get(url, cookies=cookies, timeout=DOWNLOAD_TIMEOUT) as response:
+        async with session.get(url, timeout=DOWNLOAD_TIMEOUT) as response:
             response.raise_for_status()
             chunks, size = [], 0
             async for chunk in response.content.iter_chunked(64 * 1024):
@@ -67,15 +65,15 @@ async def download_pdf(
 
 
 async def read_pdf_attachment(
-    attachment: Attachment, session: aiohttp.ClientSession, cookies: dict[str, str]
+    attachment: Attachment, session: aiohttp.ClientSession
 ) -> ExtractedContent:
     return await _extract(
-        attachment.url, attachment.filename, "pdf", download_pdf(attachment.url, session, cookies)
+        attachment.url, attachment.filename, "pdf", download_pdf(attachment.url, session)
     )
 
 
 async def read_links(text: str, session: aiohttp.ClientSession) -> list[ExtractedContent]:
-    """Read PDF links from a message. Course cookies are never sent to these addresses."""
+    """Read PDF links from a message. The session must not hold the course cookies."""
     contents = []
     for url in dict.fromkeys(URL_PATTERN.findall(text)):
         if is_pdf_url(url):

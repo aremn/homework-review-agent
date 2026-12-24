@@ -16,6 +16,21 @@ jobs:
       - run: uv run --no-project ruff check .
       - run: uv run --no-project ruff format --check .
       - run: uv run --no-project pytest -q
+  extension:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: getcourse-extension
+    env:
+      SUPABASE_URL: https://project.example.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
   docker:
     runs-on: ubuntu-latest
     steps:

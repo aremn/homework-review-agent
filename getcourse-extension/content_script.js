@@ -1,5 +1,4 @@
 "use strict";
-console.log("GetCourse AI Prompt Helper: Content script loaded.");
 
 const AI_BUTTON_ID = "gc-ai-prompt-button";
 const PROMPT_CONTAINER_ID = "gc-ai-prompt-container";
@@ -10,7 +9,6 @@ const SAVE_STATUS_ID = "gc-ai-prompt-save-status";
 function getLessonIdFromUrl() {
   const urlParams = new URLSearchParams(window.location.search);
   const lessonId = urlParams.get("id");
-  console.log("AI Helper: Extracted lesson ID from URL parameter 'id':", lessonId);
   return lessonId;
 }
 
@@ -67,7 +65,6 @@ function togglePromptContainer() {
   if (!container) return;
   container.classList.toggle("hidden");
   if (!container.classList.contains("hidden")) {
-    console.log("Prompt container shown, loading...");
     const lessonId = getLessonIdFromUrl();
     if (lessonId) loadPromptViaBackground(lessonId);
     else {
@@ -75,7 +72,7 @@ function togglePromptContainer() {
       const textarea = document.getElementById(PROMPT_TEXTAREA_ID);
       if (textarea) textarea.value = "// Не удалось найти ID урока.";
     }
-  } else console.log("Prompt container hidden.");
+  }
 }
 
 async function savePromptViaBackground(lessonId) {
@@ -98,7 +95,6 @@ async function savePromptViaBackground(lessonId) {
       payload: { lesson_id: String(lessonId), prompt_text: promptText },
     });
     if (response && response.success) {
-      console.log(`Prompt ${lessonId} saved.`);
       statusSpan.textContent = "Сохранено!";
       statusSpan.style.color = "green";
       setTimeout(() => {
@@ -123,20 +119,15 @@ async function loadPromptViaBackground(lessonId) {
   }
   textarea.value = "Загрузка...";
   statusSpan.textContent = "";
-  console.log(`Loading prompt for lesson ${lessonId}`);
   try {
     const response = await chrome.runtime.sendMessage({
       action: "loadPrompt",
       payload: { lessonId: String(lessonId) },
     });
     if (response && response.success) {
-      console.log("ContentScript: Success response from background for loadPrompt:", response);
       textarea.value = response.promptText || "";
-      console.log(`ContentScript: Textarea value set to: [${textarea.value}]`);
-      console.log(`Prompt ${lessonId} loaded.`);
     } else if (response && response.notFound) {
       textarea.value = "";
-      console.log(`No prompt found for ${lessonId}.`);
     } else {
       throw new Error(response?.error || "Ошибка background при загрузке");
     }
@@ -168,7 +159,6 @@ function initExtensionUI() {
     } else {
       console.error("Could not find parent for prompt container.");
     }
-    console.log("AI Helper UI initialized for lesson:", lessonId);
   }
 }
 

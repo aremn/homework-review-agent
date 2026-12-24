@@ -5,7 +5,8 @@
   "main": "background.js",
   "scripts": {
     "build": "webpack --mode production",
-    "dev": "webpack --mode development --watch"
+    "dev": "webpack --mode development --watch",
+    "test": "node --test"
   },
   "keywords": ["getcourse", "ai", "chrome-extension"],
   "author": "",

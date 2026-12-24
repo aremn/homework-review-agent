@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import os
+import re
 import shutil
 import tempfile
 import time
@@ -14,8 +16,10 @@ from document_parser import DocumentError, parse_docx
 from selenium import webdriver
 from selenium.common.exceptions import (
     ElementClickInterceptedException,
+    InvalidCookieDomainException,
     NoSuchElementException,
     TimeoutException,
+    UnableToSetCookieException,
 )
 from selenium.webdriver.common.by import By
 from selenium.webdriver.remote.webdriver import WebDriver
@@ -30,6 +34,7 @@ SITE_URL = "https://{subdomain}.getcourse.ru/"
 COOKIES_DIR = Path(__file__).parent / ".cookies"
 DOWNLOAD_TIMEOUT_SECONDS = 60
 LOGIN_FORM = "#xdget99945"
+SUBDOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?", re.IGNORECASE)
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36"
@@ -52,15 +57,18 @@ class AsyncGetCourseClient:
         password: str,
         state_manager: DbStateManager,
     ):
+        # It becomes part of the address and of the cookie file name.
+        if not SUBDOMAIN.fullmatch(subdomain):
+            raise ValueError(f"Not a GetCourse subdomain: {subdomain!r}")
         self.account_id = account_id
         self.user_id = user_id
         self.subdomain = subdomain
         self._email = email
         self._password = password
         self._state = state_manager
-        self._base_url = SITE_URL.format(subdomain=subdomain)
-        self._login_url = f"{self._base_url}cms/system/login?required=true"
-        self._answers_url = f"{self._base_url}teach/control/answers/unanswered"
+        self.base_url = SITE_URL.format(subdomain=subdomain)
+        self._login_url = f"{self.base_url}cms/system/login?required=true"
+        self._answers_url = f"{self.base_url}teach/control/answers/unanswered"
         self._cookie_path = COOKIES_DIR / f"cookies_{subdomain}_{account_id}.json"
 
     async def __aenter__(self) -> "AsyncGetCourseClient":
@@ -86,8 +94,7 @@ class AsyncGetCourseClient:
         selected = []
         for thread in threads:
             answered = await self._state.get_last_message_id(self.subdomain, thread.thread_id)
-            marked_new = thread.has_new_comments or thread.status_code == "new"
-            if marked_new or answered != thread.last_message_id:
+            if answered != thread.last_message_id:
                 selected.append(thread)
         logger.info("%s: %d of %d threads to review", self.subdomain, len(selected), len(threads))
         return selected
@@ -99,7 +106,7 @@ class AsyncGetCourseClient:
         )
         if thread.has_new_comments:
             await asyncio.to_thread(self._mark, thread.thread_id, "set_reviewed_at")
-        elif thread.status_code == "new":
+        if thread.status_code == "new":
             await asyncio.to_thread(self._mark, thread.thread_id, "viewed")
         logger.info("%s: answered thread %s", self.subdomain, thread.thread_id)
 
@@ -130,29 +137,38 @@ class AsyncGetCourseClient:
         try:
             self._wait.until_not(EC.url_contains("/login"))
         except TimeoutException:
-            raise LoginRejected(self.subdomain) from None
+            # An error page has the same address, but no form.
+            if self._driver.find_elements(By.CSS_SELECTOR, LOGIN_FORM):
+                raise LoginRejected(self.subdomain) from None
+            raise
         self._save_cookies()
 
     def _restore_session(self) -> bool:
         if not self._cookie_path.exists():
             return False
         # A cookie can only be set while its own site is open.
-        self._driver.get(self._base_url)
-        for cookie in json.loads(self._cookie_path.read_text(encoding="utf-8")):
-            self._driver.add_cookie(cookie)
-        self._driver.get(self._answers_url)
-        if "/login" not in self._driver.current_url:
-            return True
+        self._driver.get(self.base_url)
+        try:
+            for cookie in json.loads(self._cookie_path.read_text(encoding="utf-8")):
+                self._driver.add_cookie(cookie)
+        except (ValueError, InvalidCookieDomainException, UnableToSetCookieException) as error:
+            logger.warning("%s: saved cookies are unusable: %s", self.subdomain, error)
+        else:
+            self._driver.get(self._answers_url)
+            if "/login" not in self._driver.current_url:
+                return True
         self._cookie_path.unlink()
         return False
 
     def _save_cookies(self) -> None:
         COOKIES_DIR.mkdir(exist_ok=True)
-        self._cookie_path.write_text(json.dumps(self._driver.get_cookies()), encoding="utf-8")
+        unfinished = self._cookie_path.with_suffix(".tmp")
+        unfinished.write_text(json.dumps(self._driver.get_cookies()), encoding="utf-8")
+        os.replace(unfinished, self._cookie_path)
 
     def _load_threads(self) -> list[Thread]:
         self._open_answers()
-        return parse_threads(self._driver.page_source, self._base_url)
+        return parse_threads(self._driver.page_source, self.base_url)
 
     def _open_answers(self) -> None:
         self._driver.get(self._answers_url)
@@ -167,7 +183,9 @@ class AsyncGetCourseClient:
             By.CSS_SELECTOR, f"#commentReplyForm-{thread_id}-8, div.gc-comment-form"
         )
         textarea = form.find_element(By.CSS_SELECTOR, "textarea.new-comment-textarea")
-        self._wait.until(EC.element_to_be_clickable(textarea)).send_keys(text)
+        self._click(textarea)
+        # send_keys fails on emoji.
+        self._driver.execute_cdp_cmd("Input.insertText", {"text": text})
         self._click(form.find_element(By.CSS_SELECTOR, "button.btn-send"))
         time.sleep(2)  # the page sends the comment in the background
 

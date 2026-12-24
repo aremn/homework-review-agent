@@ -9,6 +9,7 @@ import docx
 import getcourse_client
 import pytest
 from getcourse_client import AsyncGetCourseClient, LoginRejected
+from selenium.common.exceptions import TimeoutException
 
 LOGIN = """<form id="xdget99945" method="post" action="/cms/system/login">
 <input name="email"><input name="password" type="password">
@@ -56,6 +57,8 @@ class Site(BaseHTTPRequestHandler):
         self.logins.append(password)
         if password == "right":
             self.redirect("/teach/control/answers/unanswered", {"Set-Cookie": "session=ok; Path=/"})
+        elif password == "overloaded":
+            self.reply(b"502 Bad Gateway")
         else:
             self.redirect("/cms/system/login")
 
@@ -114,12 +117,13 @@ async def test_thread_is_read_answered_and_marked(site):
         [thread] = await browser.get_threads_to_process()
         document = await browser.read_docx(thread.messages[0].attachments[0])
         assert (document.text_content, document.error) == ("Text from the file", None)
-        await browser.process_thread_response(thread, "Хорошо\nВторая строка")
-    assert site.sent == ["Хорошо\nВторая строка", "viewed"]
+        await browser.process_thread_response(thread, "Хорошо 👍\nВторая строка")
+    assert site.sent == ["Хорошо 👍\nВторая строка", "viewed"]
     assert state.saved == {"t1": "t1"}
 
-    async with client("right"):
-        pass
+    async with client("right", state) as browser:
+        # The page still marks the thread as new.
+        assert await browser.get_threads_to_process() == []
     assert site.logins == ["right"], "the second session must reuse the saved cookies"
 
 
@@ -127,3 +131,22 @@ async def test_wrong_password_is_reported(site):
     with pytest.raises(LoginRejected):
         async with client("wrong"):
             pass
+
+
+async def test_error_page_after_login_is_not_a_wrong_password(site):
+    with pytest.raises(TimeoutException):
+        async with client("overloaded"):
+            pass
+
+
+async def test_damaged_cookie_file_leads_to_a_new_login(site, tmp_path):
+    (tmp_path / "cookies_school_a1.json").write_text('[{"name": "ses', encoding="utf-8")
+    async with client("right"):
+        pass
+    assert site.logins == ["right"]
+
+
+@pytest.mark.parametrize("subdomain", ["localhost:8080#", "x/../../target", "a.b", ""])
+def test_only_a_subdomain_is_accepted(subdomain):
+    with pytest.raises(ValueError):
+        AsyncGetCourseClient("a1", "u1", subdomain, "me@example.com", "right", State())

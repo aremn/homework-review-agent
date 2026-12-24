@@ -2,8 +2,10 @@ import pytest
 from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread
 from getcourse_client import LoginRejected
 from reviewer import ReviewError
+from selenium.common.exceptions import TimeoutException
 from test_documents import encrypt
-from worker import Worker
+from worker import Worker, course_cookies
+from yarl import URL
 
 
 class Accounts:
@@ -27,6 +29,7 @@ class Accounts:
 
 class Client:
     user_id, account_id = "u1", "a1"
+    base_url = "https://school.getcourse.ru/"
 
     def __init__(self, threads=(), error=None):
         self.threads, self.error, self.posted = threads, error, []
@@ -51,6 +54,8 @@ class Client:
         )
 
     async def process_thread_response(self, thread, text):
+        if thread.thread_id == "closed":
+            raise TimeoutException("no reply form")
         self.posted.append((thread.thread_id, text))
 
 
@@ -77,7 +82,7 @@ async def run(client):
 
 async def test_error_is_not_posted_and_does_not_stop_other_threads():
     message = Message(id="m1", text="Answer")
-    client = Client([thread("bad", message), thread("good", message)])
+    client = Client([thread("bad", message), thread("closed", message), thread("good", message)])
     log, _ = await run(client)
     assert client.posted == [("good", "Good work")]
     assert log == [("processing", True), ("processing", False), "verified"]
@@ -109,3 +114,10 @@ async def test_files_come_from_the_latest_submission():
         Client([thread("t1", submission("v1.docx"), submission("v2.docx"), Message(id="m3"))])
     )
     assert [d.text_content for d in reviewer.documents[0]] == ["v2.docx"]
+
+
+async def test_course_login_is_sent_to_the_course_site_only():
+    jar = course_cookies("https://school.getcourse.ru/", {"session": "secret"})
+    assert "session" in jar.filter_cookies(URL("https://school.getcourse.ru/file/1"))
+    for other in ("https://cdn.example.com/1", "https://other.getcourse.ru/1"):
+        assert not jar.filter_cookies(URL(other))

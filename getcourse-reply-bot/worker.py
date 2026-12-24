@@ -13,6 +13,7 @@ from openai import AsyncOpenAI
 from reviewer import PromptStore, Reviewer, ReviewError
 from state_manager import DbStateManager
 from supabase import create_client
+from yarl import URL
 
 logger = logging.getLogger(__name__)
 
@@ -71,29 +72,34 @@ class Worker:
                 answer = await self._reviewer.review(
                     thread, client.user_id, client.account_id, documents
                 )
+                await client.process_thread_response(thread, answer)
             except ReviewError as error:
                 logger.warning("Thread %s: not answered. %s", thread.thread_id, error)
-                continue
             except Exception:
-                logger.exception("Thread %s: review failed", thread.thread_id)
-                continue
-            await client.process_thread_response(thread, answer)
+                logger.exception("Thread %s: not answered", thread.thread_id)
 
     async def _read_documents(
         self, client: AsyncGetCourseClient, thread: Thread
     ) -> list[ExtractedContent]:
         documents = []
-        async with aiohttp.ClientSession() as session:
-            submission = _last_submission(thread)
-            if submission:
-                cookies = await client.session_cookies()
+        if submission := _last_submission(thread):
+            jar = course_cookies(client.base_url, await client.session_cookies())
+            async with aiohttp.ClientSession(cookie_jar=jar) as session:
                 for attachment in submission.attachments:
                     if attachment.type == "pdf":
-                        documents.append(await read_pdf_attachment(attachment, session, cookies))
+                        documents.append(await read_pdf_attachment(attachment, session))
                     elif attachment.type == "docx":
                         documents.append(await client.read_docx(attachment))
+        async with aiohttp.ClientSession() as session:
             documents += await read_links(thread.messages[-1].text or "", session)
         return documents
+
+
+def course_cookies(base_url: str, cookies: dict[str, str]) -> aiohttp.CookieJar:
+    """The teacher's login, sent to the course site only and never after a redirect elsewhere."""
+    jar = aiohttp.CookieJar()
+    jar.update_cookies(cookies, URL(base_url))
+    return jar
 
 
 def _last_submission(thread: Thread) -> Message | None:
@@ -105,9 +111,9 @@ def _last_submission(thread: Thread) -> Message | None:
 
 
 def build_worker() -> Worker:
-    service = create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY)
-    anon = create_client(config.SUPABASE_URL, config.SUPABASE_ANON_KEY)
-    state = DbStateManager(anon)
+    # The worker serves every teacher, so access policies for a single user do not fit it.
+    supabase = create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY)
+    state = DbStateManager(supabase)
     openai = AsyncOpenAI(api_key=config.OPENAI_API_KEY)
 
     def client_for(account: dict[str, Any], password: str) -> AsyncGetCourseClient:
@@ -120,8 +126,8 @@ def build_worker() -> Worker:
             state_manager=state,
         )
 
-    reviewer = Reviewer(PromptStore(anon), openai, config.OPENAI_MODEL)
-    return Worker(AccountStore(service), reviewer, client_for)
+    reviewer = Reviewer(PromptStore(supabase), openai, config.OPENAI_MODEL)
+    return Worker(AccountStore(supabase), reviewer, client_for)
 
 
 if __name__ == "__main__":

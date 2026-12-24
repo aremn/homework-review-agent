@@ -9,7 +9,7 @@ from supabase import Client
 
 
 class AccountStore:
-    """GetCourse accounts. Needs the service key, because it reads every teacher's rows."""
+    """GetCourse accounts of every teacher."""
 
     def __init__(self, client: Client):
         self._client = client
