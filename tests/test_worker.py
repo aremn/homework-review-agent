@@ -1,3 +1,6 @@
+import asyncio
+import signal
+
 import pytest
 from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread
 from getcourse_client import LoginRejected
@@ -93,6 +96,25 @@ async def test_thread_with_a_teacher_reply_is_not_answered_again():
     client = Client([thread("t1", Message(id="m1", text="Answer"), reply)])
     await run(client)
     assert client.posted == []
+
+
+async def test_sigterm_finishes_the_reply_and_releases_the_account():
+    class StoppedReviewer(Reviewer):
+        async def review(self, *args):
+            signal.raise_signal(signal.SIGTERM)
+            await asyncio.sleep(0.05)
+            return await super().review(*args)
+
+    message = Message(id="m1", text="Answer")
+    client, accounts = Client([thread("t1", message), thread("t2", message)]), Accounts()
+    before = signal.getsignal(signal.SIGTERM)
+    try:
+        worker = Worker(accounts, StoppedReviewer(), lambda account, password: client)
+        await asyncio.wait_for(worker.run_until_sigterm(), 10)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert client.posted == [("t1", "Good work")]
+    assert accounts.log == [("processing", True), ("processing", False), "verified"]
 
 
 @pytest.mark.parametrize(

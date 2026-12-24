@@ -17,6 +17,7 @@ flowchart LR
 
 - **Nothing unfinished reaches a student.** A missing prompt, a failed request or a cut-off model answer leaves the thread unanswered for the next cycle. The error goes to the log.
 - **State per thread.** The last answered message is stored, so a restart does not answer it twice. If the state cannot be read, the account waits for the next cycle.
+- **Clean stop.** On `SIGTERM` the worker finishes the replies in progress, starts no new ones and releases the accounts, so they can be edited in the extension.
 - **Accounts are isolated.** One failing account does not stop the others. A failed reply does not stop the other threads. Only rejected credentials deactivate an account; a browser or network failure is retried.
 - **Student links lead only to the internet.** The worker downloads PDF links from messages, but refuses to connect to private and local addresses, also after a redirect.
 - **Lesson-specific prompts** live in the database. Changing one does not need a deployment.

@@ -1,5 +1,7 @@
 import asyncio
+import contextlib
 import logging
+import signal
 from collections.abc import Callable
 from typing import Any
 
@@ -30,14 +32,19 @@ class Worker:
         self._accounts = accounts
         self._reviewer = reviewer
         self._create_client = create_client
+        self._stopping = asyncio.Event()
 
-    async def run_forever(self) -> None:
-        while True:
+    async def run_until_sigterm(self) -> None:
+        """On SIGTERM finish the replies in progress and release the accounts."""
+        loop = asyncio.get_running_loop()
+        signal.signal(signal.SIGTERM, lambda *_: loop.call_soon_threadsafe(self._stopping.set))
+        while not self._stopping.is_set():
             try:
                 await self.run_cycle()
             except Exception:
                 logger.exception("Could not load accounts")
-            await asyncio.sleep(CHECK_INTERVAL_SECONDS)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stopping.wait(), CHECK_INTERVAL_SECONDS)
 
     async def run_cycle(self) -> None:
         accounts = await self._accounts.fetch_active()
@@ -65,6 +72,8 @@ class Worker:
     async def _process_threads(self, client: AsyncGetCourseClient) -> None:
         # One browser per account, so its threads are processed one at a time.
         for thread in await client.get_threads_to_process():
+            if self._stopping.is_set():
+                return
             if thread.messages[-1].is_teacher_reply:
                 continue
             try:
@@ -132,4 +141,4 @@ def build_worker() -> Worker:
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    asyncio.run(build_worker().run_forever())
+    asyncio.run(build_worker().run_until_sigterm())

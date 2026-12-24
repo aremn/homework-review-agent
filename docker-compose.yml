@@ -3,6 +3,7 @@ services:
     build: .
     container_name: getcourse_reply_bot
     restart: unless-stopped
+    stop_grace_period: 5m  # the worker finishes its current replies before it stops
     env_file:
       - .env
     volumes:
