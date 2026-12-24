@@ -1,11 +1,23 @@
+import asyncio
 import io
+import socket
 
 import docx
 import pytest
+from aiohttp import web
 from credential_manager import decrypt_password
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from document_parser import DocumentError, is_google_url, is_pdf_url, parse_docx, parse_pdf
+from document_parser import (
+    DocumentError,
+    _public_socket,
+    is_google_url,
+    is_pdf_url,
+    parse_docx,
+    parse_pdf,
+    public_session,
+    read_links,
+)
 from fpdf import FPDF
 
 
@@ -51,3 +63,51 @@ def test_url_kinds():
     assert is_pdf_url("https://example.com/work.PDF?download=1")
     assert not is_pdf_url("https://example.com/work?file=a.pdf")
     assert is_google_url("https://docs.google.com/document/d/abc/edit")
+
+
+def test_docx_tables_are_read_in_place():
+    document, file = docx.Document(), io.BytesIO()
+    document.add_paragraph("Question")
+    document.add_table(rows=1, cols=2).cell(0, 1).text = "My answer"
+    document.add_paragraph("End")
+    document.save(file)
+    text = parse_docx(file.getvalue())
+    assert text.index("Question") < text.index("My answer") < text.index("End")
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "[::1]"])
+def test_student_link_cannot_reach_a_local_service(host):
+    async def read():
+        requests = []
+
+        async def handle(request):
+            requests.append(request.path)
+            return web.Response(body=b"internal")
+
+        app = web.Application()
+        app.router.add_get("/{name}", handle)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, port=0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        try:
+            async with public_session() as session:
+                contents = await read_links(f"http://{host}:{port}/a.pdf", session)
+        finally:
+            await runner.cleanup()
+        return contents, requests
+
+    contents, requests = asyncio.run(read())
+    assert contents[0].error == "The PDF could not be downloaded"
+    assert requests == []
+
+
+def test_private_addresses_are_refused_and_public_ones_are_not():
+    def connect(address):
+        return _public_socket((socket.AF_INET, socket.SOCK_STREAM, 0, "", (address, 80)))
+
+    for address in ("10.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1"):
+        with pytest.raises(OSError, match="Not a public address"):
+            connect(address)
+    connect("8.8.8.8").close()

@@ -1,12 +1,15 @@
 import asyncio
 import io
+import ipaddress
 import re
+import socket
 from urllib.parse import urlparse
 
 import aiohttp
 import docx
 import pypdf
 from answers_page import Attachment, ExtractedContent
+from docx.table import Table
 
 MAX_PDF_BYTES = 5 * 1024 * 1024
 MAX_PDF_PAGES = 10
@@ -41,12 +44,32 @@ def parse_pdf(data: bytes, max_pages: int = MAX_PDF_PAGES) -> str:
 
 def parse_docx(data: bytes) -> str:
     try:
-        text = "\n".join(p.text for p in docx.Document(io.BytesIO(data)).paragraphs).strip()
+        blocks = docx.Document(io.BytesIO(data)).iter_inner_content()
+        text = "\n".join(_block_text(block) for block in blocks).strip()
     except Exception as error:  # python-docx raises many types on malformed files
         raise DocumentError("The DOCX is damaged") from error
     if not text:
         raise DocumentError("The DOCX has no text")
     return text
+
+
+def _block_text(block) -> str:
+    if isinstance(block, Table):
+        return "\n".join("\t".join(cell.text for cell in row.cells) for row in block.rows)
+    return block.text
+
+
+def public_session() -> aiohttp.ClientSession:
+    """A session for links written by students. It cannot connect to the worker's own network."""
+    return aiohttp.ClientSession(connector=aiohttp.TCPConnector(socket_factory=_public_socket))
+
+
+def _public_socket(address_info) -> socket.socket:
+    """Called with the resolved address, so redirects and changing DNS records are covered."""
+    family, kind, protocol, _, address = address_info
+    if not ipaddress.ip_address(address[0]).is_global:
+        raise OSError(f"Not a public address: {address[0]}")
+    return socket.socket(family, kind, protocol)
 
 
 async def download_pdf(url: str, session: aiohttp.ClientSession) -> str:
@@ -73,7 +96,7 @@ async def read_pdf_attachment(
 
 
 async def read_links(text: str, session: aiohttp.ClientSession) -> list[ExtractedContent]:
-    """Read PDF links from a message. The session must not hold the course cookies."""
+    """Read PDF links from a message. Use `public_session`, which has no cookies."""
     contents = []
     for url in dict.fromkeys(URL_PATTERN.findall(text)):
         if is_pdf_url(url):

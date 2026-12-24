@@ -7,7 +7,7 @@ import aiohttp
 import config
 from answers_page import ExtractedContent, Message, Thread
 from credential_manager import AccountStore, decrypt_password
-from document_parser import read_links, read_pdf_attachment
+from document_parser import public_session, read_links, read_pdf_attachment
 from getcourse_client import AsyncGetCourseClient, LoginRejected
 from openai import AsyncOpenAI
 from reviewer import PromptStore, Reviewer, ReviewError
@@ -90,7 +90,7 @@ class Worker:
                         documents.append(await read_pdf_attachment(attachment, session))
                     elif attachment.type == "docx":
                         documents.append(await client.read_docx(attachment))
-        async with aiohttp.ClientSession() as session:
+        async with public_session() as session:
             documents += await read_links(thread.messages[-1].text or "", session)
         return documents
 

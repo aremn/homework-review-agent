@@ -18,6 +18,7 @@ flowchart LR
 - **Nothing unfinished reaches a student.** A missing prompt, a failed request or a cut-off model answer leaves the thread unanswered for the next cycle. The error goes to the log.
 - **State per thread.** The last answered message is stored, so a restart does not answer it twice. If the state cannot be read, the account waits for the next cycle.
 - **Accounts are isolated.** One failing account does not stop the others. A failed reply does not stop the other threads. Only rejected credentials deactivate an account; a browser or network failure is retried.
+- **Student links lead only to the internet.** The worker downloads PDF links from messages, but refuses to connect to private and local addresses, also after a redirect.
 - **Lesson-specific prompts** live in the database. Changing one does not need a deployment.
 - **Credentials** are stored encrypted with AES and decrypted only in the worker. The course login is sent to the course site only, not to addresses from a student's message.
 
@@ -59,4 +60,3 @@ The browser tests run a real headless Chrome against a local imitation of GetCou
 - GetCourse is driven through its web page, so markup changes can break the worker.
 - GetCourse gives no error code for a login. If the login form is still shown after 15 seconds, the credentials count as rejected.
 - Google Docs and Sheets links are detected but not read.
-- The worker downloads PDF links found in student messages. Run it on a network without access to internal services.

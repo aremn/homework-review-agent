@@ -9,7 +9,7 @@ from answers_page import ExtractedContent, Thread
 from openai import AsyncOpenAI
 from supabase import Client
 
-MAX_DOCUMENT_CHARS = 2000
+MAX_DOCUMENT_CHARS = 30_000
 DEFAULT_LESSON = "default"
 CLOSING_MESSAGE = (
     "Обсуждение этого вопроса завершено. Если у вас есть другие вопросы, вы можете задать их снова."
