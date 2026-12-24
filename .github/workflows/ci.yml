@@ -16,3 +16,12 @@ jobs:
       - run: uv run --no-project ruff check .
       - run: uv run --no-project ruff format --check .
       - run: uv run --no-project pytest -q
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t homework-worker .
+      - name: Tests pass with the browser from the image
+        run: >-
+          docker run --rm --shm-size=1g -v "$PWD:/src" -w /src homework-worker
+          sh -c "pip install -q -r requirements-dev.txt && pytest -q -p no:cacheprovider"

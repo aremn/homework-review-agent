@@ -1,63 +1,111 @@
-import json
-from types import SimpleNamespace
-
-import docx
-from credential_manager import decrypt_password
-from cryptography.hazmat.primitives import padding
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
-from document_parser import _parse_pdf_bytes_sync, is_google_doc_url, is_pdf_url
-from fpdf import FPDF
-from getcourse_client import AsyncGetCourseClient
+import pytest
+from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread
+from getcourse_client import LoginRejected
+from reviewer import ReviewError
+from test_documents import encrypt
+from worker import Worker
 
 
-def encrypt(text, key=b"0" * 32, iv=b"1" * 16):
-    padder = padding.PKCS7(128).padder()
-    encryptor = Cipher(algorithms.AES(key), modes.CBC(iv)).encryptor()
-    data = padder.update(text.encode()) + padder.finalize()
-    return (encryptor.update(data) + encryptor.finalize()).hex(), iv.hex()
+class Accounts:
+    def __init__(self):
+        encrypted, iv = encrypt("password")
+        self.rows = [{"id": "a1", "encrypted_password": encrypted, "iv": iv}]
+        self.log = []
+
+    async def fetch_active(self):
+        return self.rows
+
+    async def set_processing(self, account_id, value):
+        self.log.append(("processing", value))
+
+    async def mark_verified(self, account_id):
+        self.log.append("verified")
+
+    async def deactivate(self, account_id):
+        self.log.append("deactivated")
 
 
-def test_password_round_trip_and_wrong_iv():
-    encrypted, iv = encrypt("пароль")
-    assert decrypt_password(encrypted, iv) == "пароль"
-    assert decrypt_password(encrypted, "00") is None
+class Client:
+    user_id, account_id = "u1", "a1"
+
+    def __init__(self, threads=(), error=None):
+        self.threads, self.error, self.posted = threads, error, []
+
+    async def __aenter__(self):
+        if self.error:
+            raise self.error
+        return self
+
+    async def __aexit__(self, *_):
+        pass
+
+    async def get_threads_to_process(self):
+        return self.threads
+
+    async def session_cookies(self):
+        return {}
+
+    async def read_docx(self, attachment):
+        return ExtractedContent(
+            source_url=attachment.url, content_type="docx", text_content=attachment.filename
+        )
+
+    async def process_thread_response(self, thread, text):
+        self.posted.append((thread.thread_id, text))
 
 
-def test_pdf_text_is_limited_to_the_first_pages():
-    pdf = FPDF()
-    pdf.set_font("Helvetica", size=12)
-    for number in range(1, 4):
-        pdf.add_page()
-        pdf.cell(text=f"answer {number}")
-    text = _parse_pdf_bytes_sync(bytes(pdf.output()), max_pages=2)
-    assert "answer 2" in text
-    assert "answer 3" not in text
+class Reviewer:
+    def __init__(self):
+        self.documents = []
+
+    async def review(self, thread, user_id, account_id, documents):
+        if thread.thread_id == "bad":
+            raise ReviewError("No prompt")
+        self.documents.append(documents)
+        return "Good work"
 
 
-def test_url_kinds():
-    assert is_pdf_url("https://example.com/work.PDF?download=1")
-    assert not is_pdf_url("https://example.com/work?file=a.pdf")
-    assert is_google_doc_url("https://docs.google.com/document/d/abc/edit")
+def thread(thread_id, *messages):
+    return Thread(thread_id=thread_id, lesson=Lesson(id="7"), messages=messages)
 
 
-def test_cookies_are_stored_as_json(tmp_path):
-    path = tmp_path / "cookies.json"
-    cookies = [{"name": "session", "value": "x", "domain": ".school.example.com"}]
-    added = []
-    client = SimpleNamespace(
-        _driver=SimpleNamespace(
-            get_cookies=lambda: cookies, get=lambda _: None, add_cookie=added.append
-        ),
-        _cookies_loaded=False,
-        cookie_file_path=str(path),
-        subdomain="school",
-        base_url="https://school.example.com",
+async def run(client):
+    accounts, reviewer = Accounts(), Reviewer()
+    await Worker(accounts, reviewer, lambda account, password: client).run_cycle()
+    return accounts.log, reviewer
+
+
+async def test_error_is_not_posted_and_does_not_stop_other_threads():
+    message = Message(id="m1", text="Answer")
+    client = Client([thread("bad", message), thread("good", message)])
+    log, _ = await run(client)
+    assert client.posted == [("good", "Good work")]
+    assert log == [("processing", True), ("processing", False), "verified"]
+
+
+async def test_thread_with_a_teacher_reply_is_not_answered_again():
+    reply = Message(id="m2", text="Good work", is_teacher_reply=True)
+    client = Client([thread("t1", Message(id="m1", text="Answer"), reply)])
+    await run(client)
+    assert client.posted == []
+
+
+@pytest.mark.parametrize(
+    ("error", "deactivated"), [(LoginRejected("school"), True), (ConnectionError("down"), False)]
+)
+async def test_only_rejected_credentials_deactivate_the_account(error, deactivated):
+    log, _ = await run(Client(error=error))
+    assert ("deactivated" in log) is deactivated
+    assert ("processing", False) in log
+    assert "verified" not in log
+
+
+async def test_files_come_from_the_latest_submission():
+    def submission(name):
+        file = Attachment(type="docx", url="https://x/f", filename=name)
+        return Message(id=name, attachments=[file])
+
+    _, reviewer = await run(
+        Client([thread("t1", submission("v1.docx"), submission("v2.docx"), Message(id="m3"))])
     )
-    AsyncGetCourseClient._sync_save_cookies(client)
-    assert json.loads(path.read_text(encoding="utf-8")) == cookies
-    assert AsyncGetCourseClient._sync_load_cookies(client)
-    assert added[0]["name"] == "session"
-
-
-def test_docx_dependency_is_installed():
-    assert docx.Document
+    assert [d.text_content for d in reviewer.documents[0]] == ["v2.docx"]

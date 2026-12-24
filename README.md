@@ -15,9 +15,18 @@ flowchart LR
     W -->|last processed message| S
 ```
 
-- **State per thread.** The last processed message ID is stored for each thread, so a restart continues from there.
+- **Nothing unfinished reaches a student.** A missing prompt, a failed request or a cut-off model answer leaves the thread unanswered for the next cycle. The error goes to the log.
+- **State per thread.** The last answered message is stored, so a restart does not answer it twice. If the state cannot be read, the account waits for the next cycle.
+- **Accounts are isolated.** One failing account does not stop the others. Only rejected credentials deactivate an account; a browser or network failure is retried.
 - **Lesson-specific prompts** live in the database. Changing one does not need a deployment.
 - **Credentials** are stored encrypted with AES and decrypted only in the worker.
+
+| Module | Responsibility |
+| --- | --- |
+| [`worker.py`](getcourse-reply-bot/worker.py) | The cycle over accounts and threads |
+| [`getcourse_client.py`](getcourse-reply-bot/getcourse_client.py) | The browser: login, download, reply |
+| [`answers_page.py`](getcourse-reply-bot/answers_page.py) | HTML to typed threads |
+| [`reviewer.py`](getcourse-reply-bot/reviewer.py) | The prompt and the model call |
 
 ## Run
 
@@ -32,7 +41,7 @@ Without Docker, with Python 3.11 and Chrome:
 ```sh
 python -m venv .venv
 python -m pip install -r requirements.txt
-python getcourse-reply-bot/main_async.py
+python getcourse-reply-bot/worker.py
 ```
 
 Supabase must provide the `getcourse_accounts`, `prompts`, `course_variables` and `bot_processing_state` tables, access policies and the Edge Functions the extension calls. That backend is not included. The [extension README](getcourse-extension/README.md) covers its build.
@@ -41,6 +50,8 @@ Supabase must provide the `getcourse_accounts`, `prompts`, `course_variables` an
 python -m pip install -r requirements-dev.txt
 python -m pytest
 ```
+
+The browser tests run a real headless Chrome against a local imitation of GetCourse.
 
 ## Limits
 

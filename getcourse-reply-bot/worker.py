@@ -1,0 +1,129 @@
+import asyncio
+import logging
+from collections.abc import Callable
+from typing import Any
+
+import aiohttp
+import config
+from answers_page import ExtractedContent, Message, Thread
+from credential_manager import AccountStore, decrypt_password
+from document_parser import read_links, read_pdf_attachment
+from getcourse_client import AsyncGetCourseClient, LoginRejected
+from openai import AsyncOpenAI
+from reviewer import PromptStore, Reviewer, ReviewError
+from state_manager import DbStateManager
+from supabase import create_client
+
+logger = logging.getLogger(__name__)
+
+CHECK_INTERVAL_SECONDS = 30
+
+
+class Worker:
+    def __init__(
+        self,
+        accounts: AccountStore,
+        reviewer: Reviewer,
+        create_client: Callable[[dict[str, Any], str], AsyncGetCourseClient],
+    ):
+        self._accounts = accounts
+        self._reviewer = reviewer
+        self._create_client = create_client
+
+    async def run_forever(self) -> None:
+        while True:
+            try:
+                await self.run_cycle()
+            except Exception:
+                logger.exception("Could not load accounts")
+            await asyncio.sleep(CHECK_INTERVAL_SECONDS)
+
+    async def run_cycle(self) -> None:
+        accounts = await self._accounts.fetch_active()
+        await asyncio.gather(*(self._process_account(account) for account in accounts))
+
+    async def _process_account(self, account: dict[str, Any]) -> None:
+        """One failing account must not stop the others."""
+        account_id = account["id"]
+        try:
+            password = decrypt_password(account["encrypted_password"], account["iv"])
+            await self._accounts.set_processing(account_id, True)
+            try:
+                async with self._create_client(account, password) as client:
+                    await self._process_threads(client)
+            finally:
+                await self._accounts.set_processing(account_id, False)
+            await self._accounts.mark_verified(account_id)
+        except LoginRejected:
+            logger.warning("Account %s: credentials rejected, deactivating", account_id)
+            await self._accounts.deactivate(account_id)
+        except Exception:
+            # A browser or network failure says nothing about the credentials.
+            logger.exception("Account %s: failed, will retry", account_id)
+
+    async def _process_threads(self, client: AsyncGetCourseClient) -> None:
+        # One browser per account, so its threads are processed one at a time.
+        for thread in await client.get_threads_to_process():
+            if thread.messages[-1].is_teacher_reply:
+                continue
+            try:
+                documents = await self._read_documents(client, thread)
+                answer = await self._reviewer.review(
+                    thread, client.user_id, client.account_id, documents
+                )
+            except ReviewError as error:
+                logger.warning("Thread %s: not answered. %s", thread.thread_id, error)
+                continue
+            except Exception:
+                logger.exception("Thread %s: review failed", thread.thread_id)
+                continue
+            await client.process_thread_response(thread, answer)
+
+    async def _read_documents(
+        self, client: AsyncGetCourseClient, thread: Thread
+    ) -> list[ExtractedContent]:
+        documents = []
+        async with aiohttp.ClientSession() as session:
+            submission = _last_submission(thread)
+            if submission:
+                cookies = await client.session_cookies()
+                for attachment in submission.attachments:
+                    if attachment.type == "pdf":
+                        documents.append(await read_pdf_attachment(attachment, session, cookies))
+                    elif attachment.type == "docx":
+                        documents.append(await client.read_docx(attachment))
+            documents += await read_links(thread.messages[-1].text or "", session)
+        return documents
+
+
+def _last_submission(thread: Thread) -> Message | None:
+    """The newest student message that has files."""
+    for message in reversed(thread.messages):
+        if message.attachments and not message.is_teacher_reply:
+            return message
+    return None
+
+
+def build_worker() -> Worker:
+    service = create_client(config.SUPABASE_URL, config.SUPABASE_SERVICE_KEY)
+    anon = create_client(config.SUPABASE_URL, config.SUPABASE_ANON_KEY)
+    state = DbStateManager(anon)
+    openai = AsyncOpenAI(api_key=config.OPENAI_API_KEY)
+
+    def client_for(account: dict[str, Any], password: str) -> AsyncGetCourseClient:
+        return AsyncGetCourseClient(
+            account_id=account["id"],
+            user_id=account["user_id"],
+            subdomain=account["subdomain"],
+            email=account["email"],
+            password=password,
+            state_manager=state,
+        )
+
+    reviewer = Reviewer(PromptStore(anon), openai, config.OPENAI_MODEL)
+    return Worker(AccountStore(service), reviewer, client_for)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    asyncio.run(build_worker().run_forever())
