@@ -3,7 +3,6 @@ import io
 import ipaddress
 import re
 import socket
-from urllib.parse import urlparse
 
 import aiohttp
 import docx
@@ -22,7 +21,8 @@ class DocumentError(Exception):
 
 
 def is_pdf_url(url: str) -> bool:
-    return urlparse(url.lower()).path.endswith(".pdf")
+    # urlparse raises on what students write, such as "https://[my-site]/page".
+    return re.split("[?#]", url.lower())[0].endswith(".pdf")
 
 
 def is_google_url(url: str) -> bool:
@@ -98,7 +98,8 @@ async def read_pdf_attachment(
 async def read_links(text: str, session: aiohttp.ClientSession) -> list[ExtractedContent]:
     """Read PDF links from a message. Use `public_session`, which has no cookies."""
     contents = []
-    for url in dict.fromkeys(URL_PATTERN.findall(text)):
+    urls = [url.rstrip(".,;:!?)]}»'") for url in URL_PATTERN.findall(text)]
+    for url in dict.fromkeys(urls):
         if is_pdf_url(url):
             contents.append(await _extract(url, None, "pdf", download_pdf(url, session)))
         elif is_google_url(url):

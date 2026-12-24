@@ -65,6 +65,20 @@ def test_url_kinds():
     assert is_google_url("https://docs.google.com/document/d/abc/edit")
 
 
+def test_links_in_a_sentence_and_broken_ones():
+    async def read():
+        text = (
+            "Работа: http://127.0.0.1:1/a.pdf. Ещё (http://127.0.0.1:1/b.pdf), "
+            "https://[my-site]/page и https://127.0.0.1:99999/c.pdf"
+        )
+        async with public_session() as session:
+            return await read_links(text, session)
+
+    contents = asyncio.run(read())
+    assert [content.source_url[-5:] for content in contents] == ["a.pdf", "b.pdf", "c.pdf"]
+    assert {content.error for content in contents} == {"The PDF could not be downloaded"}
+
+
 def test_docx_tables_are_read_in_place():
     document, file = docx.Document(), io.BytesIO()
     document.add_paragraph("Question")

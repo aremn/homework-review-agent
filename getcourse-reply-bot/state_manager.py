@@ -33,6 +33,6 @@ class DbStateManager:
                 "last_message_id": message_id,
                 "updated_at": datetime.now(UTC).isoformat(),
             },
-            on_conflict="subdomain, thread_id",
+            on_conflict="subdomain,thread_id",
         )
         await asyncio.to_thread(query.execute)

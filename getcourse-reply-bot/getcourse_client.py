@@ -112,8 +112,11 @@ class AsyncGetCourseClient:
 
     async def session_cookies(self) -> dict[str, str]:
         """Cookies for downloading attachments outside the browser."""
-        cookies = await asyncio.to_thread(self._driver.get_cookies)
-        return {cookie["name"]: cookie["value"] for cookie in cookies}
+        # get_cookies() returns those of the open page, and a download can leave the course site.
+        found = await asyncio.to_thread(
+            self._driver.execute_cdp_cmd, "Network.getCookies", {"urls": [self.base_url]}
+        )
+        return {cookie["name"]: cookie["value"] for cookie in found["cookies"]}
 
     async def read_docx(self, attachment: Attachment) -> ExtractedContent:
         content = ExtractedContent(
@@ -184,8 +187,12 @@ class AsyncGetCourseClient:
         )
         textarea = form.find_element(By.CSS_SELECTOR, "textarea.new-comment-textarea")
         self._click(textarea)
+        # A click by script, see _click, does not focus.
+        self._driver.execute_script("arguments[0].focus();", textarea)
         # send_keys fails on emoji.
         self._driver.execute_cdp_cmd("Input.insertText", {"text": text})
+        if not textarea.get_property("value"):
+            raise RuntimeError(f"The reply form of thread {thread_id} takes no text")
         self._click(form.find_element(By.CSS_SELECTOR, "button.btn-send"))
         time.sleep(2)  # the page sends the comment in the background
 

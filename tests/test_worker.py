@@ -127,6 +127,18 @@ async def test_only_rejected_credentials_deactivate_the_account(error, deactivat
     assert "verified" not in log
 
 
+async def test_a_failed_deactivation_does_not_end_the_cycle():
+    class Unavailable(Accounts):
+        async def deactivate(self, account_id):
+            raise ConnectionError("database down")
+
+    accounts = Unavailable()
+    client = Client(error=LoginRejected("school"))
+    # Otherwise the other accounts would go on in the background, next to the following cycle.
+    await Worker(accounts, Reviewer(), lambda account, password: client).run_cycle()
+    assert ("processing", False) in accounts.log
+
+
 async def test_files_come_from_the_latest_submission():
     def submission(name):
         file = Attachment(type="docx", url="https://x/f", filename=name)

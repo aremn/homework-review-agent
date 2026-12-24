@@ -59,12 +59,13 @@ class Worker:
             try:
                 async with self._create_client(account, password) as client:
                     await self._process_threads(client)
+            except LoginRejected:
+                logger.warning("Account %s: credentials rejected, deactivating", account_id)
+                await self._accounts.deactivate(account_id)
+                return
             finally:
                 await self._accounts.set_processing(account_id, False)
             await self._accounts.mark_verified(account_id)
-        except LoginRejected:
-            logger.warning("Account %s: credentials rejected, deactivating", account_id)
-            await self._accounts.deactivate(account_id)
         except Exception:
             # A browser or network failure says nothing about the credentials.
             logger.exception("Account %s: failed, will retry", account_id)

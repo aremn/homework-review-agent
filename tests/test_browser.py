@@ -127,6 +127,23 @@ async def test_thread_is_read_answered_and_marked(site):
     assert site.logins == ["right"], "the second session must reuse the saved cookies"
 
 
+async def test_a_reply_is_typed_into_a_covered_form(site):
+    async with client("right") as browser:
+        [thread] = await browser.get_threads_to_process()
+        browser._driver.execute_script(
+            "document.body.insertAdjacentHTML('beforeend',"
+            " '<div style=\"position:fixed;inset:0;z-index:9\">Support</div>')"
+        )
+        await browser.process_thread_response(thread, "Good")
+    assert site.sent[0] == "Good"
+
+
+async def test_the_login_is_known_after_a_download_from_another_site(site):
+    async with client("right") as browser:
+        browser._driver.get("data:text/html,404")
+        assert await browser.session_cookies() == {"session": "ok"}
+
+
 async def test_wrong_password_is_reported(site):
     with pytest.raises(LoginRejected):
         async with client("wrong"):
