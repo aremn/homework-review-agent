@@ -1,6 +1,7 @@
 """Drives the GetCourse web page, because the platform has no API for homework answers."""
 
 import asyncio
+import hmac
 import json
 import logging
 import os
@@ -11,7 +12,7 @@ import time
 from pathlib import Path
 
 from answers_page import Attachment, ExtractedContent, Thread, parse_threads
-from config import WAIT_TIMEOUT
+from config import ENCRYPTION_KEY, WAIT_TIMEOUT
 from document_parser import DocumentError, parse_docx
 from selenium import webdriver
 from selenium.common.exceptions import (
@@ -70,6 +71,10 @@ class AsyncGetCourseClient:
         self._login_url = f"{self.base_url}cms/system/login?required=true"
         self._answers_url = f"{self.base_url}teach/control/answers/unanswered"
         self._cookie_path = COOKIES_DIR / f"cookies_{subdomain}_{account_id}.json"
+        # Saved cookies are only for the login they were made with. The key keeps the password
+        # from being guessed from the file.
+        login = f"{email}\n{password}".encode()
+        self._login_mark = hmac.digest(ENCRYPTION_KEY.encode(), login, "sha256").hex()
 
     async def __aenter__(self) -> "AsyncGetCourseClient":
         self._download_dir = Path(tempfile.mkdtemp(prefix="getcourse-"))
@@ -152,9 +157,17 @@ class AsyncGetCourseClient:
         # A cookie can only be set while its own site is open.
         self._driver.get(self.base_url)
         try:
-            for cookie in json.loads(self._cookie_path.read_text(encoding="utf-8")):
+            saved = json.loads(self._cookie_path.read_text(encoding="utf-8"))
+            if saved["login"] != self._login_mark:
+                raise ValueError("the email or the password was changed")
+            for cookie in saved["cookies"]:
                 self._driver.add_cookie(cookie)
-        except (ValueError, InvalidCookieDomainException, UnableToSetCookieException) as error:
+        except (
+            TypeError,
+            ValueError,
+            InvalidCookieDomainException,
+            UnableToSetCookieException,
+        ) as error:
             logger.warning("%s: saved cookies are unusable: %s", self.subdomain, error)
         else:
             self._driver.get(self._answers_url)
@@ -166,7 +179,8 @@ class AsyncGetCourseClient:
     def _save_cookies(self) -> None:
         COOKIES_DIR.mkdir(exist_ok=True)
         unfinished = self._cookie_path.with_suffix(".tmp")
-        unfinished.write_text(json.dumps(self._driver.get_cookies()), encoding="utf-8")
+        saved = {"login": self._login_mark, "cookies": self._driver.get_cookies()}
+        unfinished.write_text(json.dumps(saved), encoding="utf-8")
         os.replace(unfinished, self._cookie_path)
 
     def _load_threads(self) -> list[Thread]:

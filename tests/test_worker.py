@@ -14,7 +14,8 @@ from yarl import URL
 class Accounts:
     def __init__(self):
         encrypted, iv = encrypt("password")
-        self.rows = [{"id": "a1", "encrypted_password": encrypted, "iv": iv}]
+        row = {"subdomain": "school", "encrypted_password": encrypted, "iv": iv}
+        self.rows = [{"id": "a1", **row}]
         self.log = []
 
     async def fetch_active(self):
@@ -89,6 +90,25 @@ async def test_error_is_not_posted_and_does_not_stop_other_threads():
     log, _ = await run(client)
     assert client.posted == [("good", "Good work")]
     assert log == [("processing", True), ("processing", False), "verified"]
+
+
+async def test_two_teachers_of_a_school_do_not_both_answer():
+    class SharedPage(Client):
+        async def get_threads_to_process(self):
+            await asyncio.sleep(0)
+            return [] if self.posted else self.threads
+
+    accounts = Accounts()
+    accounts.rows.append({**accounts.rows[0], "id": "a2"})
+    client = SharedPage([thread("t1", Message(id="m1", text="Answer"))])
+
+    class SlowReviewer(Reviewer):
+        async def review(self, *args):
+            await asyncio.sleep(0.01)
+            return await super().review(*args)
+
+    await Worker(accounts, SlowReviewer(), lambda account, password: client).run_cycle()
+    assert client.posted == [("t1", "Good work")]
 
 
 async def test_thread_with_a_teacher_reply_is_not_answered_again():

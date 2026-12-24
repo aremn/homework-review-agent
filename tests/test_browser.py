@@ -107,8 +107,8 @@ def site(monkeypatch, tmp_path):
     server.server_close()
 
 
-def client(password, state=None):
-    return AsyncGetCourseClient("a1", "u1", "school", "me@example.com", password, state or State())
+def client(password, state=None, email="me@example.com"):
+    return AsyncGetCourseClient("a1", "u1", "school", email, password, state or State())
 
 
 async def test_thread_is_read_answered_and_marked(site):
@@ -150,14 +150,26 @@ async def test_wrong_password_is_reported(site):
             pass
 
 
+async def test_saved_cookies_are_not_used_after_a_change_of_the_login(site):
+    async with client("right"):
+        pass
+    async with client("right", email="other@example.com"):
+        pass
+    assert site.logins == ["right", "right"]
+    with pytest.raises(LoginRejected):
+        async with client("wrong", email="other@example.com"):
+            pass
+
+
 async def test_error_page_after_login_is_not_a_wrong_password(site):
     with pytest.raises(TimeoutException):
         async with client("overloaded"):
             pass
 
 
-async def test_damaged_cookie_file_leads_to_a_new_login(site, tmp_path):
-    (tmp_path / "cookies_school_a1.json").write_text('[{"name": "ses', encoding="utf-8")
+@pytest.mark.parametrize("content", ['[{"name": "ses', '[{"name": "session", "value": "ok"}]'])
+async def test_unusable_cookie_file_leads_to_a_new_login(site, tmp_path, content):
+    (tmp_path / "cookies_school_a1.json").write_text(content, encoding="utf-8")
     async with client("right"):
         pass
     assert site.logins == ["right"]

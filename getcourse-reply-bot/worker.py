@@ -48,7 +48,15 @@ class Worker:
 
     async def run_cycle(self) -> None:
         accounts = await self._accounts.fetch_active()
-        await asyncio.gather(*(self._process_account(account) for account in accounts))
+        schools: dict[str, list[dict[str, Any]]] = {}
+        for account in accounts:
+            schools.setdefault(account["subdomain"], []).append(account)
+        await asyncio.gather(*(self._process_school(school) for school in schools.values()))
+
+    async def _process_school(self, accounts: list[dict[str, Any]]) -> None:
+        """Teachers of one school see the same threads. At the same time, both would answer."""
+        for account in accounts:
+            await self._process_account(account)
 
     async def _process_account(self, account: dict[str, Any]) -> None:
         """One failing account must not stop the others."""
