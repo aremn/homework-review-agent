@@ -92,6 +92,19 @@ def test_docx_tables_are_read_in_place():
     assert text.index("Question") < text.index("My answer") < text.index("End")
 
 
+def test_docx_answer_in_a_nested_table_stays_between_cell_paragraphs():
+    document, file = docx.Document(), io.BytesIO()
+    cell = document.add_table(rows=1, cols=1).cell(0, 0)
+    cell.text = "Question"
+    table = cell.add_table(rows=1, cols=2)
+    table.cell(0, 0).text = "Answer"
+    table.cell(0, 1).text = "42"
+    cell.paragraphs[-1].text = "End"
+    document.save(file)
+
+    assert parse_docx(file.getvalue()) == "Question\nAnswer\t42\nEnd"
+
+
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "[::1]"])
 def test_student_link_cannot_reach_a_local_service(host):
     async def read():

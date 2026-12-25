@@ -44,8 +44,7 @@ def parse_pdf(data: bytes, max_pages: int = MAX_PDF_PAGES) -> str:
 
 def parse_docx(data: bytes) -> str:
     try:
-        blocks = docx.Document(io.BytesIO(data)).iter_inner_content()
-        text = "\n".join(_block_text(block) for block in blocks).strip()
+        text = _docx_text(docx.Document(io.BytesIO(data))).strip()
     except Exception as error:  # python-docx raises many types on malformed files
         raise DocumentError("The DOCX is damaged") from error
     if not text:
@@ -53,10 +52,15 @@ def parse_docx(data: bytes) -> str:
     return text
 
 
-def _block_text(block) -> str:
-    if isinstance(block, Table):
-        return "\n".join("\t".join(cell.text for cell in row.cells) for row in block.rows)
-    return block.text
+def _docx_text(container) -> str:
+    lines = []
+    for block in container.iter_inner_content():
+        if isinstance(block, Table):
+            for row in block.rows:
+                lines.append("\t".join(_docx_text(cell) for cell in row.cells))
+        else:
+            lines.append(block.text)
+    return "\n".join(lines)
 
 
 def public_session() -> aiohttp.ClientSession:
