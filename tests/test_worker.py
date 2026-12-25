@@ -1,5 +1,6 @@
 import asyncio
 import signal
+from unittest.mock import AsyncMock
 
 import pytest
 from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread, parse_threads
@@ -212,6 +213,33 @@ async def test_files_come_from_the_latest_submission():
         Client([thread("t1", submission("v1.docx"), submission("v2.docx"), Message(id="m3"))])
     )
     assert [d.text_content for d in reviewer.documents[0]] == ["v2.docx"]
+
+
+@pytest.mark.parametrize("kind", ["pdf", "docx"])
+@pytest.mark.parametrize(("extra", "name"), [("image", "screen.png"), ("unknown", "data.zip")])
+async def test_follow_up_keeps_student_document(monkeypatch, kind, extra, name):
+    monkeypatch.setattr("document_parser.download_pdf", AsyncMock(return_value="Homework"))
+    work = Attachment(type=kind, url="https://x/work", filename=f"work.{kind}")
+    example = Attachment(type="pdf", url="https://x/example", filename="example.pdf")
+    other = Attachment(type=extra, url="https://x/extra", filename=name)
+    messages = [
+        Message(id="1", attachments=[work]),
+        Message(id="2", attachments=[example], is_teacher_reply=True),
+        Message(id="3", attachments=[other]),
+    ]
+    _, reviewer = await run(Client([thread("t1", *messages)]))
+    [[document]] = reviewer.documents
+    assert document.source_url == work.url
+    assert document.content_type == kind
+
+
+async def test_image_only_thread_does_not_request_cookies():
+    image = Attachment(type="image", url="https://x/screen", filename="screen.png")
+    client = Client([thread("t1", Message(id="1", attachments=[image]))])
+    client.session_cookies = AsyncMock(return_value={})
+    _, reviewer = await run(client)
+    assert reviewer.documents == [[]]
+    client.session_cookies.assert_not_called()
 
 
 @pytest.mark.parametrize(

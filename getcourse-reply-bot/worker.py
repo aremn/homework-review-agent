@@ -131,9 +131,11 @@ def course_cookies(base_url: str, cookies: dict[str, str]) -> aiohttp.CookieJar:
 
 
 def _last_submission(thread: Thread) -> Message | None:
-    """The newest student message that has files."""
+    """The newest student message with a PDF or DOCX attachment."""
     for message in reversed(thread.messages):
-        if message.attachments and not message.is_teacher_reply:
+        if message.is_teacher_reply:
+            continue
+        if any(attachment.type in ("pdf", "docx") for attachment in message.attachments):
             return message
     return None
 
