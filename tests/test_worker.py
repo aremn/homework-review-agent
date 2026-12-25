@@ -2,7 +2,7 @@ import asyncio
 import signal
 
 import pytest
-from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread
+from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread, parse_threads
 from getcourse_client import LoginRejected
 from reviewer import ReviewError
 from selenium.common.exceptions import TimeoutException
@@ -85,6 +85,24 @@ async def run(client):
     accounts, reviewer = Accounts(), Reviewer()
     await Worker(accounts, reviewer, lambda account, password: client).run_cycle()
     return accounts.log, reviewer
+
+
+async def test_pdf_in_its_own_paragraph_reaches_the_reviewer(monkeypatch):
+    async def download(url, session):
+        return "Homework text"
+
+    monkeypatch.setattr("document_parser.download_pdf", download)
+    html = (
+        '<div class="answer_wrapper" data-id="t1" data-lesson-id="7">'
+        '<div class="answer-text">Revision<p>https://example.com/work.<b>pdf</b></p>'
+        "See page 2</div></div>"
+    )
+    [submission] = parse_threads(html, Client.base_url)
+    _, reviewer = await run(Client([submission]))
+    [[document]] = reviewer.documents
+    assert document.source_url == "https://example.com/work.pdf"
+    assert document.text_content == "Homework text"
+    assert submission.messages[0].text == "Revision\nhttps://example.com/work.pdf\nSee page 2"
 
 
 async def test_error_is_not_posted_and_does_not_stop_other_threads():

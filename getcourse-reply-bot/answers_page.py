@@ -106,6 +106,10 @@ def _own(element: Tag, selector: str) -> list[Tag]:
 def _text(element: Tag) -> str | None:
     for line_break in element.find_all("br"):
         line_break.replace_with("\n")
+    # Separate blocks without splitting words or URLs across inline formatting.
+    for block in element.find_all(["p", "div", "li"]):
+        block.insert_before("\n")
+        block.insert_after("\n")
     return element.get_text().strip() or None
 
 
