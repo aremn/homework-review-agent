@@ -7,7 +7,7 @@ from typing import Any
 
 import aiohttp
 import config
-from answers_page import ExtractedContent, Message, Thread
+from answers_page import ExtractedContent, Thread
 from credential_manager import AccountStore, decrypt_password
 from document_parser import public_session, read_links, read_pdf_attachment
 from getcourse_client import AsyncGetCourseClient, LoginRejected
@@ -104,23 +104,27 @@ class Worker:
     async def _read_documents(
         self, client: AsyncGetCourseClient, thread: Thread
     ) -> list[ExtractedContent]:
-        documents = []
-        if submission := _last_submission(thread):
-            jar = course_cookies(client.base_url, await client.session_cookies())
-            async with aiohttp.ClientSession(cookie_jar=jar) as session:
-                for attachment in submission.attachments:
-                    if attachment.type == "pdf":
-                        documents.append(await read_pdf_attachment(attachment, session))
-                    elif attachment.type == "docx":
-                        documents.append(await client.read_docx(attachment))
         async with public_session() as session:
             for message in reversed(thread.messages):
-                if message.is_teacher_reply or not message.text:
+                if message.is_teacher_reply:
                     continue
-                if links := await read_links(message.text, session):
-                    documents.extend(links)
+                links = await read_links(message.text or "", session)
+                if any(file.type in ("pdf", "docx") for file in message.attachments):
                     break
-        return documents
+                if links:
+                    return links
+            else:
+                return []
+
+        documents = []
+        jar = course_cookies(client.base_url, await client.session_cookies())
+        async with aiohttp.ClientSession(cookie_jar=jar) as session:
+            for attachment in message.attachments:
+                if attachment.type == "pdf":
+                    documents.append(await read_pdf_attachment(attachment, session))
+                elif attachment.type == "docx":
+                    documents.append(await client.read_docx(attachment))
+        return documents + links
 
 
 def course_cookies(base_url: str, cookies: dict[str, str]) -> aiohttp.CookieJar:
@@ -128,16 +132,6 @@ def course_cookies(base_url: str, cookies: dict[str, str]) -> aiohttp.CookieJar:
     jar = aiohttp.CookieJar()
     jar.update_cookies(cookies, URL(base_url))
     return jar
-
-
-def _last_submission(thread: Thread) -> Message | None:
-    """The newest student message with a PDF or DOCX attachment."""
-    for message in reversed(thread.messages):
-        if message.is_teacher_reply:
-            continue
-        if any(attachment.type in ("pdf", "docx") for attachment in message.attachments):
-            return message
-    return None
 
 
 def build_worker() -> Worker:

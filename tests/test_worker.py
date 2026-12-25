@@ -257,6 +257,41 @@ async def test_follow_up_keeps_student_document(monkeypatch, kind, extra, name):
     assert document.content_type == kind
 
 
+async def test_attachment_replaces_earlier_links(monkeypatch):
+    download = AsyncMock(return_value="Old homework")
+    monkeypatch.setattr("document_parser.download_pdf", download)
+    work = Attachment(type="docx", url="https://x/v2", filename="v2.docx")
+    old = Message(id="1", text="https://x/v1.pdf https://docs.google.com/document/d/abc")
+    _, reviewer = await run(Client([thread("t1", old, Message(id="2", attachments=[work]))]))
+    assert [doc.source_url for doc in reviewer.documents[0]] == [work.url]
+    download.assert_not_called()
+
+
+async def test_link_replaces_earlier_attachment_without_downloading_it(monkeypatch):
+    download = AsyncMock(return_value="Homework")
+    monkeypatch.setattr("document_parser.download_pdf", download)
+    old = Attachment(type="pdf", url="https://x/v1", filename="v1.pdf")
+    latest = "https://example.com/v2.pdf"
+    client = Client(
+        [thread("t1", Message(id="1", attachments=[old]), Message(id="2", text=latest))]
+    )
+    client.session_cookies = AsyncMock(return_value={})
+    _, reviewer = await run(client)
+    assert [doc.source_url for doc in reviewer.documents[0]] == [latest]
+    client.session_cookies.assert_not_called()
+    download.assert_awaited_once()
+    assert download.await_args.args[0] == latest
+
+
+async def test_attachment_and_link_in_one_submission_are_both_reviewed(monkeypatch):
+    monkeypatch.setattr("document_parser.download_pdf", AsyncMock(return_value="Appendix"))
+    work = Attachment(type="docx", url="https://x/work", filename="work.docx")
+    link = "https://example.com/appendix.pdf"
+    message = Message(id="1", attachments=[work], text=link)
+    _, reviewer = await run(Client([thread("t1", message)]))
+    assert [doc.source_url for doc in reviewer.documents[0]] == [work.url, link]
+
+
 async def test_image_only_thread_does_not_request_cookies():
     image = Attachment(type="image", url="https://x/screen", filename="screen.png")
     client = Client([thread("t1", Message(id="1", attachments=[image]))])
