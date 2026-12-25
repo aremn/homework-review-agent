@@ -1,10 +1,11 @@
 import asyncio
 import signal
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
+import docx
 import pytest
 from answers_page import Attachment, ExtractedContent, Lesson, Message, Thread, parse_threads
-from getcourse_client import LoginRejected
+from getcourse_client import AsyncGetCourseClient, LoginRejected
 from reviewer import ReviewError
 from selenium.common.exceptions import TimeoutException
 from test_documents import encrypt
@@ -226,6 +227,32 @@ async def test_a_failed_deactivation_does_not_end_the_cycle():
     # Otherwise the other accounts would go on in the background, next to the following cycle.
     await Worker(accounts, Reviewer(), lambda account, password: client).run_cycle()
     assert ("processing", False) in accounts.log
+
+
+async def test_docx_download_timeout_leaves_homework_for_the_next_cycle(monkeypatch, tmp_path):
+    browser = AsyncGetCourseClient("a1", "u1", "school", "teacher@example.com", "password", None)
+    browser._download_dir = tmp_path
+    browser._driver = Mock()
+    work = Attachment(type="docx", url="https://school.getcourse.ru/f", filename="work.docx")
+    pending = thread("pending", Message(id="1", attachments=[work]))
+    client = Client([pending, thread("other", Message(id="2", text="Answer"))])
+    client.read_docx = browser.read_docx
+
+    monkeypatch.setattr("getcourse_client.DOWNLOAD_TIMEOUT_SECONDS", 0)
+    _, reviewer = await run(client)
+    browser._driver.get.assert_called_once_with(work.url)
+    assert reviewer.documents == [[]]
+    assert client.posted == [("other", "Good work")]
+
+    document = docx.Document()
+    document.add_paragraph("My answer")
+    browser._driver.get.side_effect = lambda url: document.save(tmp_path / work.filename)
+    monkeypatch.setattr("getcourse_client.DOWNLOAD_TIMEOUT_SECONDS", 1)
+    client.threads = [pending]
+    _, reviewer = await run(client)
+    [[read]] = reviewer.documents
+    assert read.text_content == "My answer"
+    assert client.posted[-1] == ("pending", "Good work")
 
 
 async def test_files_come_from_the_latest_submission():

@@ -246,7 +246,7 @@ class AsyncGetCourseClient:
             if len(files) == 1 and files[0].suffix.lower() == ".docx":
                 return files[0].read_bytes()
             time.sleep(0.5)
-        raise DocumentError("The DOCX could not be downloaded")
+        raise TimeoutError("The DOCX download timed out")
 
 
 def _start_driver(download_dir: Path) -> WebDriver:
