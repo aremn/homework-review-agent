@@ -214,6 +214,28 @@ async def test_files_come_from_the_latest_submission():
     assert [d.text_content for d in reviewer.documents[0]] == ["v2.docx"]
 
 
+@pytest.mark.parametrize(
+    "latest", ["https://example.com/v2.pdf", "https://docs.google.com/document/d/abc"]
+)
+async def test_follow_up_keeps_only_the_latest_student_links(monkeypatch, latest):
+    downloads = []
+
+    async def download(url, session):
+        downloads.append(url)
+        return "Homework text"
+
+    monkeypatch.setattr("document_parser.download_pdf", download)
+    messages = [
+        Message(id="1", text="https://example.com/v1.pdf"),
+        Message(id="2", text=latest),
+        Message(id="3", text="See https://example.com/example.pdf", is_teacher_reply=True),
+        Message(id="4", text="I used https://example.com/reference"),
+    ]
+    _, reviewer = await run(Client([thread("t1", *messages)]))
+    assert [doc.source_url for doc in reviewer.documents[0]] == [latest]
+    assert downloads == ([latest] if latest.endswith(".pdf") else [])
+
+
 async def test_course_login_is_sent_to_the_course_site_only():
     jar = course_cookies("https://school.getcourse.ru/", {"session": "secret"})
     assert "session" in jar.filter_cookies(URL("https://school.getcourse.ru/file/1"))

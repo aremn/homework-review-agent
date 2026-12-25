@@ -114,7 +114,12 @@ class Worker:
                     elif attachment.type == "docx":
                         documents.append(await client.read_docx(attachment))
         async with public_session() as session:
-            documents += await read_links(thread.messages[-1].text or "", session)
+            for message in reversed(thread.messages):
+                if message.is_teacher_reply or not message.text:
+                    continue
+                if links := await read_links(message.text, session):
+                    documents.extend(links)
+                    break
         return documents
 
 
