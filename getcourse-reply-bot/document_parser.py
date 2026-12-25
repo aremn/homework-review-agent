@@ -110,7 +110,7 @@ async def _download_linked_pdf(url: str, session: aiohttp.ClientSession) -> str:
 async def read_links(text: str, session: aiohttp.ClientSession) -> list[ExtractedContent]:
     """Read PDF links from a message. Use `public_session`, which has no cookies."""
     contents = []
-    urls = [url.rstrip(".,;:!?)]}»'") for url in URL_PATTERN.findall(text)]
+    urls = [url.rstrip(".,;:!?…)]}»'“”’") for url in URL_PATTERN.findall(text)]
     for url in dict.fromkeys(urls):
         if is_pdf_url(url):
             contents.append(await _extract(url, None, "pdf", _download_linked_pdf(url, session)))

@@ -288,6 +288,22 @@ async def test_follow_up_keeps_only_the_latest_student_links(monkeypatch, latest
     assert downloads == ([latest] if latest.endswith(".pdf") else [])
 
 
+@pytest.mark.parametrize("quoted", ["„{url}“.", "“{url}”", "‘{url}’", "{url}…"])
+async def test_typographic_punctuation_does_not_hide_a_revision(monkeypatch, quoted):
+    download = AsyncMock(return_value="Revised homework")
+    monkeypatch.setattr("document_parser.download_pdf", download)
+    latest = "https://example.com/v2.pdf"
+    messages = [
+        Message(id="1", text="https://example.com/v1.pdf"),
+        Message(id="2", text=quoted.format(url=latest)),
+    ]
+    _, reviewer = await run(Client([thread("t1", *messages)]))
+    [[document]] = reviewer.documents
+    assert document.source_url == latest
+    download.assert_awaited_once()
+    assert download.await_args.args[0] == latest
+
+
 async def test_course_login_is_sent_to_the_course_site_only():
     jar = course_cookies("https://school.getcourse.ru/", {"session": "secret"})
     assert "session" in jar.filter_cookies(URL("https://school.getcourse.ru/file/1"))
