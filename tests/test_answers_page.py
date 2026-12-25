@@ -41,3 +41,28 @@ def test_files_belong_to_the_message_that_has_them():
         [],
         [("docx", "https://cdn.example.com/v2.docx")],
     ]
+
+
+def test_comment_keeps_web_links_once_and_only_labels_for_other_schemes():
+    pdf = "http://example.com/work.pdf"
+    doc = "https://docs.google.com/document/d/abc/edit"
+    links = (
+        f'Before<a href="{pdf}"><b>My work</b></a>After'
+        f'<a href="{doc}">https://docs.google.com/document/d/<b>abc</b>/edit</a>Done '
+        '<a href="mailto:user@example.com">Email</a> '
+        '<a href="javascript:void(0)">Click</a> '
+        '<a href="/work.pdf">Local</a>'
+    )
+    [thread] = parse_threads(PAGE.replace("Done", links), "https://school.getcourse.ru/")
+    assert thread.messages[-1].text.split() == [
+        "Before",
+        "My",
+        "work",
+        pdf,
+        "After",
+        doc,
+        "Done",
+        "Email",
+        "Click",
+        "Local",
+    ]

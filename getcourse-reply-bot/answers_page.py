@@ -110,6 +110,17 @@ def _text(element: Tag) -> str | None:
     for block in element.find_all(["p", "div", "li"]):
         block.insert_before("\n")
         block.insert_after("\n")
+    for link in element.select("a[href]"):
+        href = link["href"].strip()
+        if not href.lower().startswith(("http://", "https://")):
+            continue
+        label = link.get_text().strip()
+        # A shortened URL can itself look like a second Google document.
+        if re.fullmatch(r"https?://\S+", label, re.IGNORECASE):
+            label = href
+        elif href not in label:
+            label = f"{label} {href}"
+        link.replace_with(f" {label} ")
     return element.get_text().strip() or None
 
 

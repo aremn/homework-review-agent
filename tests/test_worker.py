@@ -106,6 +106,30 @@ async def test_pdf_in_its_own_paragraph_reaches_the_reviewer(monkeypatch):
     assert submission.messages[0].text == "Revision\nhttps://example.com/work.pdf\nSee page 2"
 
 
+@pytest.mark.parametrize(
+    ("pdf_label", "doc_label"),
+    [
+        ("My work", "Homework"),
+        ("https://example.com/...", "https://docs.google.com/document/d/abc…"),
+    ],
+)
+async def test_homework_hyperlinks_reach_reviewer_once(monkeypatch, pdf_label, doc_label):
+    download = AsyncMock(return_value="Homework text")
+    monkeypatch.setattr("document_parser.download_pdf", download)
+    pdf = "https://example.com/long/work.pdf"
+    doc = "https://docs.google.com/document/d/abc123/edit"
+    html = (
+        '<div class="answer_wrapper" data-id="t1" data-lesson-id="7">'
+        f'<div class="answer-text"><a href="{pdf}">{pdf_label}</a>'
+        f'<a href="{doc}">{doc_label}</a>See page 2</div></div>'
+    )
+    _, reviewer = await run(Client(parse_threads(html, Client.base_url)))
+    [[work, google]] = reviewer.documents
+    assert (work.source_url, work.text_content) == (pdf, "Homework text")
+    assert (google.source_url, google.content_type) == (doc, "google")
+    download.assert_awaited_once()
+
+
 async def test_error_is_not_posted_and_does_not_stop_other_threads():
     message = Message(id="m1", text="Answer")
     client = Client([thread("bad", message), thread("closed", message), thread("good", message)])
